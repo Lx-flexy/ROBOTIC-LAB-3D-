@@ -273,8 +273,32 @@ export function createInteractionSystem({ camera, controls, vrControls, promptEl
     }
   }
 
+  function sitNearestOrStand() {
+    if (seatedChair) {
+      standUp();
+      return true;
+    }
+    const refPos = vrControls.isPresenting() ? vrControls.vrRig.position : camera.position;
+    let nearest = null;
+    let bestDist = 3.5;
+    for (const ch of registeredChairs) {
+      ch.getWorldPosition(worldPos);
+      const d = Math.hypot(refPos.x - worldPos.x, refPos.z - worldPos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = ch;
+      }
+    }
+    if (nearest) {
+      sitOn(nearest);
+      return true;
+    }
+    return false;
+  }
+
   return {
     handleAction,
+    sitNearestOrStand,
     standUp,
     isSeated: () => Boolean(seatedChair),
     isHolding: () => Boolean(heldState),

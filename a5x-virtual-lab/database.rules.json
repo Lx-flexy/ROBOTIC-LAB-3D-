@@ -15,7 +15,12 @@
         },
         "visitorPose": {
           "x": { ".validate": "newData.isNumber() && newData.val() >= -25 && newData.val() <= 40" },
+          "y": { ".validate": "newData.isNumber() && newData.val() >= -2 && newData.val() <= 10" },
           "z": { ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 35" },
+          "qx": { ".validate": "newData.isNumber() && newData.val() >= -1.01 && newData.val() <= 1.01" },
+          "qy": { ".validate": "newData.isNumber() && newData.val() >= -1.01 && newData.val() <= 1.01" },
+          "qz": { ".validate": "newData.isNumber() && newData.val() >= -1.01 && newData.val() <= 1.01" },
+          "qw": { ".validate": "newData.isNumber() && newData.val() >= -1.01 && newData.val() <= 1.01" },
           "yaw": { ".validate": "newData.isNumber()" }
         },
         "commands": {

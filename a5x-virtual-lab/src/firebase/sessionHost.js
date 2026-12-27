@@ -37,7 +37,16 @@ export async function startHostSession({ getPose, onCommand, onControllerChange 
     createdAt: serverTimestamp(),
     heartbeat: serverTimestamp(),
     activeStopId: 'entrance',
-    visitorPose: { x: pose.x, z: pose.z, yaw: pose.yaw },
+    visitorPose: {
+      x: pose.x,
+      y: pose.y ?? 1.7,
+      z: pose.z,
+      qx: pose.qx ?? 0,
+      qy: pose.qy ?? 0,
+      qz: pose.qz ?? 0,
+      qw: pose.qw ?? 1,
+      yaw: pose.yaw ?? 0,
+    },
     commands: null,
   });
 
@@ -65,18 +74,23 @@ export async function startHostSession({ getPose, onCommand, onControllerChange 
     onCommand?.(cmd);
   });
 
-  // Publish visitorPose + heartbeat at most 10 times per second (100ms)
+  // Publish visitorPose (position + head orientation) + heartbeat ~15 times per second (66ms)
   const poseTimer = setInterval(() => {
     const p = getPose();
     update(sessionRef, {
       heartbeat: serverTimestamp(),
       visitorPose: {
         x: Math.round(p.x * 100) / 100,
+        y: Math.round((p.y ?? 1.7) * 100) / 100,
         z: Math.round(p.z * 100) / 100,
-        yaw: Math.round(p.yaw * 1000) / 1000,
+        qx: Math.round((p.qx ?? 0) * 1000) / 1000,
+        qy: Math.round((p.qy ?? 0) * 1000) / 1000,
+        qz: Math.round((p.qz ?? 0) * 1000) / 1000,
+        qw: Math.round((p.qw ?? 1) * 1000) / 1000,
+        yaw: Math.round((p.yaw ?? 0) * 1000) / 1000,
       },
     }).catch(() => {});
-  }, 100);
+  }, 66);
 
   return {
     code,

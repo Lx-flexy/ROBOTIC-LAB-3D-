@@ -100,19 +100,35 @@ loader.update(0.98);
 const controls = new FirstPersonControls(camera, renderer.domElement, $('#stick'));
 let hostSession = null;
 let remoteTargetPose = null;
+let remoteMoveVec = { fwd: 0, strafe: 0 };
 const remoteCodeBadge = $('#remote-code-badge');
 const vrChairInstancer = createVRChairInstancer(scene);
 const vrModelOptimizer = createVRModelOptimizer(scene);
 const vrSceneOptimizer = createVROptimizer(scene, { keepLights: [hemiLight, sun] });
+
+const poseWorldPos = new THREE.Vector3();
+const poseWorldQuat = new THREE.Quaternion();
+const poseEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 async function startRemoteHosting() {
   if (hostSession) return;
   try {
     hostSession = await startHostSession({
       getPose: () => {
-        const p = vrControls.isPresenting() ? vrControls.vrRig.position : camera.position;
-        const yaw = vrControls.isPresenting() ? vrControls.vrRig.rotation.y + camera.rotation.y : controls.yaw;
-        return { x: p.x, z: p.z, yaw };
+        // Read XR/desktop camera world position & orientation without modifying it
+        camera.getWorldPosition(poseWorldPos);
+        camera.getWorldQuaternion(poseWorldQuat);
+        poseEuler.setFromQuaternion(poseWorldQuat, 'YXZ');
+        return {
+          x: poseWorldPos.x,
+          y: poseWorldPos.y,
+          z: poseWorldPos.z,
+          qx: poseWorldQuat.x,
+          qy: poseWorldQuat.y,
+          qz: poseWorldQuat.z,
+          qw: poseWorldQuat.w,
+          yaw: poseEuler.y,
+        };
       },
       onControllerChange(connected, reason) {
         vrControls.setRemoteControlActive(connected);
@@ -122,9 +138,13 @@ async function startRemoteHosting() {
             : `📡 VR Code: ${hostSession.code} (Waiting...)`;
         }
         if (connected) {
-          vrControls.vrHud.showStatusBanner('Remote Connected', 'Controller is now guiding your tour.', 3000);
+          vrControls.vrHud.setInfoEnabled(false);
+          vrControls.vrHud.hideInfo();
+          vrControls.vrMenu.setState({ infoOn: false });
+          vrControls.vrHud.showStatusBanner('Remote Connected', 'Controller is now guiding your tour.', 2500);
         } else {
           remoteTargetPose = null;
+          remoteMoveVec = { fwd: 0, strafe: 0 };
           vrControls.vrHud.showStatusBanner('Remote Disconnected', reason || 'Switched to standalone VR controls.', 4000);
         }
       },
@@ -133,14 +153,25 @@ async function startRemoteHosting() {
           const stop = TOUR_STOPS.find((s) => s.id === cmd.stopId);
           if (stop) {
             remoteTargetPose = null;
+            remoteMoveVec = { fwd: 0, strafe: 0 };
             vrControls.goToStop(stop, { useFade: true });
             hostSession?.updateActiveStop(stop.id);
           }
         } else if (cmd.type === 'teleport') {
           remoteTargetPose = null;
+          remoteMoveVec = { fwd: 0, strafe: 0 };
           vrControls.teleportRig(cmd.x, cmd.z, null, true);
+        } else if (cmd.type === 'move') {
+          remoteTargetPose = null;
+          if (interactions.isSeated() && (Math.abs(cmd.fwd) > 0.1 || Math.abs(cmd.strafe) > 0.1)) {
+            interactions.standUp();
+          }
+          remoteMoveVec = { fwd: cmd.fwd || 0, strafe: cmd.strafe || 0 };
         } else if (cmd.type === 'walk') {
           remoteTargetPose = { x: cmd.x, z: cmd.z };
+        } else if (cmd.type === 'sit') {
+          remoteMoveVec = { fwd: 0, strafe: 0 };
+          interactions.sitNearestOrStand();
         } else if (cmd.type === 'marker') {
           vrControls.vrHud.setRemoteMarker(cmd.clear ? null : { x: cmd.x, z: cmd.z });
         } else if (cmd.type === 'info') {
@@ -473,8 +504,10 @@ renderer.setAnimationLoop(() => {
 
     case 'free':
       if (vrControls.isPresenting()) {
-        if (remoteTargetPose) {
-          vrControls.setRigPositionSmooth(remoteTargetPose.x, remoteTargetPose.z, 0.22);
+        if (remoteMoveVec.fwd !== 0 || remoteMoveVec.strafe !== 0) {
+          vrControls.moveRigByInput(remoteMoveVec.fwd, remoteMoveVec.strafe, dt);
+        } else if (remoteTargetPose) {
+          vrControls.setRigPositionSmooth(remoteTargetPose.x, remoteTargetPose.z, 1 - Math.exp(-10 * dt));
         }
         vrControls.update(dt, elapsed);
         break; // Skip 2D HUD, minimap, zoneCard & camera raycasts in VR

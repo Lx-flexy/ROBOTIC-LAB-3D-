@@ -340,5 +340,19 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
       vrRig.position.z = THREE.MathUtils.lerp(vrRig.position.z, safe.z, alpha);
       vrRig.position.y = 0.05 + seatedOffsetY;
     },
+    moveRigByInput(fwd, strafe, dt) {
+      if (!fwd && !strafe) return;
+      camera.getWorldDirection(headDir);
+      headDir.y = 0;
+      if (headDir.lengthSq() > 0.0001) headDir.normalize();
+      rightDir.crossVectors(headDir, upVec).normalize();
+      const speed = 3.2 * dt;
+      const nextX = vrRig.position.x + (headDir.x * fwd + rightDir.x * strafe) * speed;
+      const nextZ = vrRig.position.z + (headDir.z * fwd + rightDir.z * strafe) * speed;
+      const safe = resolvePlayerCollision(vrRig.position.x, vrRig.position.z, nextX, nextZ);
+      vrRig.position.x = safe.x;
+      vrRig.position.z = safe.z;
+      vrRig.position.y = 0.05 + seatedOffsetY;
+    },
   };
 }

@@ -122,6 +122,10 @@ export function createVRHud({ scene, camera }) {
     infoCard.visible = true;
   }
 
+  function hideInfo() {
+    infoCard.visible = false;
+  }
+
   function showStatusBanner(title, msg, durationMs = 4500) {
     drawInfoCard(title, msg);
     infoCard.visible = true;
@@ -183,6 +187,7 @@ export function createVRHud({ scene, camera }) {
   return {
     fadeTeleport,
     showStopInfo,
+    hideInfo,
     showStatusBanner,
     playNarration,
     stopNarration,

@@ -1,110 +1,153 @@
 /**
- * remote/remote.js — /remote controller page logic (pairing, stops, map, joystick/WASD, toggles)
+ * remote/remote.js — Full-screen live 3D POV Remote Controller
+ * Reuses the exact same 3D lab scene & models, smoothly interpolates visitor pose
+ * (position + head orientation), supports tap-to-mark in 3D view, joystick/WASD,
+ * small minimap, "Stops" drawer, and "More" drawer.
  */
+import * as THREE from 'three';
 import { TOUR_STOPS } from '../config/tour.js';
 import { ZONES } from '../config.js';
+import { detectQuality } from '../utils/performance.js';
+import { preloadLabAssets } from '../utils/modelLoader.js';
+import { buildShell } from '../scene/building.js';
+import { buildCentre } from '../scene/zones/centre.js';
+import { buildBackWall } from '../scene/zones/backwall.js';
+import { buildTestingZone } from '../scene/zones/testing.js';
+import { buildRightWall } from '../scene/zones/rightwall.js';
+import { buildHardwareZone } from '../scene/zones/hardware.js';
+import { buildArVrLab } from '../scene/zones/arvr.js';
+import { getInteractiveDoor } from '../scene/props/door.js';
 import { joinControllerSession } from '../firebase/sessionController.js';
 
 const $ = (s) => document.querySelector(s);
 
+// ── 1. Full-screen 3D Scene (reusing exact lab builders) ──
+const canvas = $('#rm-canvas');
+const quality = detectQuality();
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.antialias, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(quality.dpr, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.15, 120);
+camera.position.set(0, 1.7, 11.5);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xffd9b0, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+sun.position.set(15, 30, 25);
+scene.add(sun);
+
+preloadLabAssets();
+const { doors } = buildShell(scene);
+doors.forEach((d) => { d.pivot.rotation.y = d.s * -1.7; });
+buildCentre(scene);
+buildBackWall(scene);
+const testingAnim = buildTestingZone(scene);
+buildRightWall(scene);
+buildHardwareZone(scene);
+buildArVrLab(scene);
+
+// Local glowing pointer marker mirroring the VR marker
+const pointerMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.22, 0.34, 24),
+  new THREE.MeshBasicMaterial({ color: 0xff7a00, side: THREE.DoubleSide })
+);
+pointerMarker.rotation.x = -Math.PI / 2;
+pointerMarker.visible = false;
+scene.add(pointerMarker);
+
+function onResize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+// Target pose for smooth interpolation
+const targetPos = new THREE.Vector3(0, 1.7, 11.5);
+const targetQuat = new THREE.Quaternion();
+let visitorYaw = 0;
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  testingAnim?.update?.(dt, clock.elapsedTime);
+
+  // Frame-rate-independent exponential smoothing for silky 3D POV on laptop/phone
+  const alpha = 1 - Math.exp(-14 * dt);
+  camera.position.lerp(targetPos, alpha);
+  camera.quaternion.slerp(targetQuat, alpha);
+
+  renderer.render(scene, camera);
+});
+
+// ── 2. UI State & Pairing ──
 const pairView = $('#rm-pair-view');
-const controlView = $('#rm-control-view');
-const statusEl = $('#rm-status');
-const disconnectBtn = $('#rm-disconnect');
+const hud = $('#rm-hud');
 const errorEl = $('#rm-pair-error');
 const mapCanvas = $('#rm-map');
 const mapCtx = mapCanvas.getContext('2d');
+const stopsDrawer = $('#rm-stops-drawer');
+const moreDrawer = $('#rm-more-drawer');
 
 let session = null;
 let activeStopIdx = 0;
-let infoOn = true;
+let infoOn = false;
 let audioOn = true;
-let smoothWalk = false;
-let tapMode = 'mark'; // 'mark' | 'teleport'
-let visitorPose = { x: 0, z: 11.5, yaw: 0 };
-let markerPos = null;
+let smoothWalk = true;
 
-// World-to-map transform (Main Hall + AR/VR Lab)
 const minX = -20.5, maxX = 34.5, minZ = -15.5, maxZ = 17.0;
-const mapX = (wx) => 12 + ((wx - minX) / (maxX - minX)) * (mapCanvas.width - 24);
-const mapZ = (wz) => 12 + ((maxZ - wz) / (maxZ - minZ)) * (mapCanvas.height - 24);
-const worldX = (cx) => minX + ((cx - 12) / (mapCanvas.width - 24)) * (maxX - minX);
-const worldZ = (cy) => maxZ - ((cy - 12) / (mapCanvas.height - 24)) * (maxZ - minZ);
+const mapX = (wx) => 6 + ((wx - minX) / (maxX - minX)) * (mapCanvas.width - 12);
+const mapZ = (wz) => 6 + ((maxZ - wz) / (maxZ - minZ)) * (mapCanvas.height - 12);
 
-function drawMap() {
+function drawMinimap() {
   const W = mapCanvas.width, H = mapCanvas.height;
   mapCtx.clearRect(0, 0, W, H);
-
-  // Main Hall
-  const hX1 = mapX(-20), hX2 = mapX(20);
-  const hZ1 = mapZ(15), hZ2 = mapZ(-15);
-  mapCtx.fillStyle = '#182b4d';
-  mapCtx.fillRect(hX1, hZ2, hX2 - hX1, hZ1 - hZ2);
-  mapCtx.strokeStyle = '#ff7a00';
-  mapCtx.lineWidth = 2;
-  mapCtx.strokeRect(hX1, hZ2, hX2 - hX1, hZ1 - hZ2);
-
-  // AR/VR Lab
-  const arX1 = mapX(19.8), arX2 = mapX(33.8);
-  const arZ1 = mapZ(16.4), arZ2 = mapZ(2.4);
   mapCtx.fillStyle = '#14223d';
-  mapCtx.fillRect(arX1, arZ2, arX2 - arX1, arZ1 - arZ2);
-  mapCtx.strokeRect(arX1, arZ2, arX2 - arX1, arZ1 - arZ2);
+  mapCtx.fillRect(mapX(-20), mapZ(-15), mapX(20) - mapX(-20), mapZ(15) - mapZ(-15));
+  mapCtx.fillRect(mapX(19.8), mapZ(2.4), mapX(33.8) - mapX(19.8), mapZ(16.4) - mapZ(2.4));
 
-  // Central tables
-  mapCtx.fillStyle = '#d4a373';
-  const box = (x1, x2, z1, z2) => {
-    mapCtx.fillRect(mapX(x1), mapZ(z2), mapX(x2) - mapX(x1), mapZ(z1) - mapZ(z2));
-  };
-  box(-8.04, -4.96, -3.28, 7.28);
-  box(4.96, 8.04, -3.28, 7.28);
+  mapCtx.strokeStyle = '#ff7a00';
+  mapCtx.lineWidth = 1;
+  mapCtx.strokeRect(mapX(-20), mapZ(-15), mapX(20) - mapX(-20), mapZ(15) - mapZ(-15));
+  mapCtx.strokeRect(mapX(19.8), mapZ(2.4), mapX(33.8) - mapX(19.8), mapZ(16.4) - mapZ(2.4));
 
-  // Zone circles & labels
   ZONES.forEach((z) => {
-    mapCtx.fillStyle = 'rgba(255, 122, 0, 0.22)';
+    mapCtx.fillStyle = 'rgba(255,122,0,0.28)';
     mapCtx.beginPath();
-    mapCtx.arc(mapX(z.center[0]), mapZ(z.center[1]), 18, 0, Math.PI * 2);
+    mapCtx.arc(mapX(z.center[0]), mapZ(z.center[1]), 6, 0, Math.PI * 2);
     mapCtx.fill();
-    mapCtx.fillStyle = '#e2e8f0';
-    mapCtx.font = 'bold 10px Segoe UI, sans-serif';
-    mapCtx.textAlign = 'center';
-    mapCtx.fillText(z.title.split(' ')[0], mapX(z.center[0]), mapZ(z.center[1]) + 3);
   });
 
-  // Pointer marker
-  if (markerPos) {
-    const mx = mapX(markerPos.x), my = mapZ(markerPos.z);
-    mapCtx.strokeStyle = '#ff7a00';
-    mapCtx.lineWidth = 3;
-    mapCtx.beginPath();
-    mapCtx.arc(mx, my, 10, 0, Math.PI * 2);
-    mapCtx.stroke();
-  }
-
-  // Visitor position & facing arrow
-  const px = mapX(visitorPose.x), py = mapZ(visitorPose.z);
+  const px = mapX(targetPos.x), py = mapZ(targetPos.z);
   mapCtx.save();
   mapCtx.translate(px, py);
-  mapCtx.rotate(-visitorPose.yaw);
+  mapCtx.rotate(-visitorYaw);
   mapCtx.fillStyle = '#22c55e';
   mapCtx.beginPath();
-  mapCtx.moveTo(0, -11);
-  mapCtx.lineTo(-7, 8);
-  mapCtx.lineTo(7, 8);
+  mapCtx.moveTo(0, -6);
+  mapCtx.lineTo(-4, 5);
+  mapCtx.lineTo(4, 5);
   mapCtx.closePath();
   mapCtx.fill();
   mapCtx.restore();
 }
 
 function renderStops() {
-  const container = $('#rm-stops');
-  container.innerHTML = '';
+  const list = $('#rm-stops');
+  list.innerHTML = '';
   TOUR_STOPS.forEach((stop, idx) => {
     const btn = document.createElement('button');
     btn.className = `rm-stop-btn ${idx === activeStopIdx ? 'active' : ''}`;
     btn.textContent = `${idx + 1}. ${stop.name}`;
-    btn.addEventListener('click', () => selectStop(idx));
-    container.appendChild(btn);
+    btn.addEventListener('click', () => {
+      selectStop(idx);
+      stopsDrawer.classList.add('hidden');
+    });
+    list.appendChild(btn);
   });
 }
 
@@ -115,7 +158,6 @@ function selectStop(idx) {
   session?.sendCommand({ type: 'stop', stopId: stop.id }, true);
 }
 
-// Pairing
 $('#rm-pair-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   errorEl.classList.add('hidden');
@@ -126,8 +168,12 @@ $('#rm-pair-form').addEventListener('submit', async (e) => {
   try {
     session = await joinControllerSession(code, {
       onPose(pose) {
-        visitorPose = pose;
-        drawMap();
+        targetPos.set(pose.x, pose.y ?? 1.7, pose.z);
+        if (pose.qw !== undefined) {
+          targetQuat.set(pose.qx, pose.qy, pose.qz, pose.qw);
+        }
+        visitorYaw = pose.yaw ?? 0;
+        drawMinimap();
       },
       onStopChange(stopId) {
         const idx = TOUR_STOPS.findIndex((s) => s.id === stopId);
@@ -141,13 +187,11 @@ $('#rm-pair-form').addEventListener('submit', async (e) => {
         leaveToPairing();
       },
     });
-    statusEl.textContent = `Connected (${session.code})`;
-    statusEl.className = 'rm-status connected';
-    disconnectBtn.classList.remove('hidden');
+    $('#rm-status-text').textContent = `Live (${session.code})`;
     pairView.classList.add('hidden');
-    controlView.classList.remove('hidden');
+    hud.classList.remove('hidden');
     renderStops();
-    drawMap();
+    drawMinimap();
   } catch (err) {
     errorEl.textContent = err.message || 'Failed to connect.';
     errorEl.classList.remove('hidden');
@@ -159,81 +203,76 @@ $('#rm-pair-form').addEventListener('submit', async (e) => {
 
 function leaveToPairing() {
   session = null;
-  statusEl.textContent = 'Disconnected';
-  statusEl.className = 'rm-status disconnected';
-  disconnectBtn.classList.add('hidden');
-  controlView.classList.add('hidden');
+  hud.classList.add('hidden');
   pairView.classList.remove('hidden');
 }
 
-disconnectBtn.addEventListener('click', async () => {
+$('#rm-disconnect').addEventListener('click', async () => {
   await session?.disconnect();
   leaveToPairing();
 });
 
-// Tour Navigation
+// Drawers
+$('#rm-stops-btn').addEventListener('click', () => {
+  moreDrawer.classList.add('hidden');
+  stopsDrawer.classList.toggle('hidden');
+});
+$('#rm-more-btn').addEventListener('click', () => {
+  stopsDrawer.classList.add('hidden');
+  moreDrawer.classList.toggle('hidden');
+});
+
 $('#rm-prev-stop').addEventListener('click', () => selectStop(activeStopIdx - 1));
 $('#rm-next-stop').addEventListener('click', () => selectStop(activeStopIdx + 1));
 
-// Toggles
+$('#rm-sit-toggle').addEventListener('click', () => {
+  session?.sendCommand({ type: 'sit' }, true);
+});
 $('#rm-info-toggle').addEventListener('click', (e) => {
   infoOn = !infoOn;
   e.target.classList.toggle('on', infoOn);
-  e.target.textContent = `ℹ️ Info Panel: ${infoOn ? 'ON' : 'OFF'}`;
+  e.target.textContent = `ℹ️ Info: ${infoOn ? 'ON' : 'OFF'}`;
   session?.sendCommand({ type: 'info', enabled: infoOn }, true);
 });
-
 $('#rm-audio-toggle').addEventListener('click', (e) => {
   audioOn = !audioOn;
   e.target.classList.toggle('on', audioOn);
   e.target.textContent = `🔊 Narration: ${audioOn ? 'ON' : 'OFF'}`;
   session?.sendCommand({ type: 'audio', enabled: audioOn }, true);
 });
-
+$('#rm-door-toggle').addEventListener('click', () => {
+  getInteractiveDoor()?.toggle();
+  session?.sendCommand({ type: 'door' }, true);
+});
 $('#rm-smooth-toggle').addEventListener('click', (e) => {
   smoothWalk = !smoothWalk;
   e.target.classList.toggle('on', smoothWalk);
   e.target.textContent = `🚶 Smooth Walk: ${smoothWalk ? 'ON' : 'OFF'}`;
 });
-
-$('#rm-door-toggle').addEventListener('click', () => {
-  session?.sendCommand({ type: 'door' }, true);
-});
-
-// Map Tap (Pointer Marker or Teleport)
-$('#rm-tap-mark').addEventListener('click', () => {
-  tapMode = 'mark';
-  $('#rm-tap-mark').classList.add('active');
-  $('#rm-tap-tp').classList.remove('active');
-});
-$('#rm-tap-tp').addEventListener('click', () => {
-  tapMode = 'teleport';
-  $('#rm-tap-tp').classList.add('active');
-  $('#rm-tap-mark').classList.remove('active');
-});
 $('#rm-clear-marker').addEventListener('click', () => {
-  markerPos = null;
-  drawMap();
+  pointerMarker.visible = false;
   session?.sendCommand({ type: 'marker', clear: true }, true);
 });
 
-mapCanvas.addEventListener('click', (e) => {
+// ── 3. Tap/Click 3D View to Place Glowing Pointer Marker in VR ──
+const raycaster = new THREE.Raycaster();
+const tapVec = new THREE.Vector2();
+canvas.addEventListener('click', (e) => {
   if (!session) return;
-  const rect = mapCanvas.getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / rect.width) * mapCanvas.width;
-  const cy = ((e.clientY - rect.top) / rect.height) * mapCanvas.height;
-  const wx = Math.max(-19.4, Math.min(33.4, worldX(cx)));
-  const wz = Math.max(-14.4, Math.min(16.0, worldZ(cy)));
-  if (tapMode === 'mark') {
-    markerPos = { x: wx, z: wz };
-    drawMap();
-    session.sendCommand({ type: 'marker', x: wx, z: wz }, true);
-  } else {
-    session.sendCommand({ type: 'teleport', x: wx, z: wz }, true);
+  const rect = canvas.getBoundingClientRect();
+  tapVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  tapVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(tapVec, camera);
+  const hits = raycaster.intersectObjects(scene.children, true);
+  if (hits.length > 0) {
+    const p = hits[0].point;
+    pointerMarker.position.set(p.x, Math.max(0.06, p.y + 0.02), p.z);
+    pointerMarker.visible = true;
+    session.sendCommand({ type: 'marker', x: p.x, z: p.z }, true);
   }
 });
 
-// Free Movement: Touch Joystick + Laptop WASD/Arrows
+// ── 4. Touch Joystick + Laptop WASD/Arrows ──
 const stick = $('#rm-stick');
 const knob = $('#rm-knob');
 const keys = {};
@@ -272,34 +311,41 @@ const resetStick = () => {
 stick.addEventListener('pointerup', resetStick);
 stick.addEventListener('pointercancel', resetStick);
 
-// 10 Hz movement loop (sends smoothWalk or fade-teleport step when input active)
 let lastStepAt = 0;
+let wasMoving = false;
 setInterval(() => {
   if (!session) return;
   const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joyVec.y;
   const strafe = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joyVec.x;
-  if (Math.abs(fwd) < 0.12 && Math.abs(strafe) < 0.12) return;
-
-  const sinY = Math.sin(visitorPose.yaw);
-  const cosY = Math.cos(visitorPose.yaw);
-  const dirX = -sinY * fwd + cosY * strafe;
-  const dirZ = -cosY * fwd - sinY * strafe;
+  const moving = Math.abs(fwd) >= 0.12 || Math.abs(strafe) >= 0.12;
 
   if (smoothWalk) {
-    session.sendCommand({
-      type: 'walk',
-      x: visitorPose.x + dirX * 0.35,
-      z: visitorPose.z + dirZ * 0.35,
-    });
-  } else {
-    const now = Date.now();
-    if (now - lastStepAt > 450) {
-      lastStepAt = now;
+    if (moving) {
+      wasMoving = true;
       session.sendCommand({
-        type: 'teleport',
-        x: visitorPose.x + dirX * 1.6,
-        z: visitorPose.z + dirZ * 1.6,
-      }, true);
+        type: 'move',
+        fwd: Math.max(-1, Math.min(1, fwd)),
+        strafe: Math.max(-1, Math.min(1, strafe)),
+      });
+    } else if (wasMoving) {
+      wasMoving = false;
+      session.sendCommand({ type: 'move', fwd: 0, strafe: 0 }, true);
     }
+    return;
   }
-}, 100);
+
+  if (!moving) return;
+  const sinY = Math.sin(visitorYaw);
+  const cosY = Math.cos(visitorYaw);
+  const dirX = -sinY * fwd + cosY * strafe;
+  const dirZ = -cosY * fwd - sinY * strafe;
+  const now = Date.now();
+  if (now - lastStepAt > 450) {
+    lastStepAt = now;
+    session.sendCommand({
+      type: 'teleport',
+      x: targetPos.x + dirX * 1.6,
+      z: targetPos.z + dirZ * 1.6,
+    }, true);
+  }
+}, 66);
