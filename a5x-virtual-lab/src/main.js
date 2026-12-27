@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import { gsap } from 'gsap';
-import { ZONES, BRAND_SHORT, LAB_TITLE } from './config.js';
+import { ZONES, BRAND_SHORT, LAB_TITLE, USE_VR_MODELS, USE_VR_CHAIRS } from './config.js';
 import { detectQuality, showWebGLFallback } from './utils/performance.js';
 import { preloadLabAssets } from './utils/modelLoader.js';
 import { buildShell } from './scene/building.js';
@@ -103,6 +103,27 @@ const remoteCodeBadge = $('#remote-code-badge');
 const vrChairInstancer = createVRChairInstancer(scene);
 const vrModelOptimizer = createVRModelOptimizer(scene);
 
+// Side-by-side chair comparison near entrance (Left: Original 45k, Right: VR 13k)
+import { loadPitchBlackChair, loadGLB } from './utils/modelLoader.js';
+loadPitchBlackChair().then((orig) => {
+  orig.position.set(-1.1, 0.05, 10.5);
+  scene.add(orig);
+});
+loadGLB('/3d-assets/office_chair_vr.glb').then((vrCh) => {
+  vrCh.traverse((o) => {
+    if (o.isMesh && o.material) {
+      const m = (Array.isArray(o.material) ? o.material[0] : o.material).clone();
+      m.color.setHex(0x16161a);
+      m.map = null;
+      m.roughness = 0.48;
+      m.metalness = 0.22;
+      o.material = m;
+    }
+  });
+  vrCh.position.set(1.1, 0.05, 10.5);
+  scene.add(vrCh);
+});
+
 async function startRemoteHosting() {
   if (hostSession) return;
   try {
@@ -186,14 +207,14 @@ const vrControls = setupVRControls({
     $('#intro')?.classList.add('hidden');
     state = 'free';
     controls.enabled = false;
-    vrChairInstancer.setVRMode(true);
-    vrModelOptimizer.setVRMode(true);
+    if (USE_VR_CHAIRS) vrChairInstancer.setVRMode(true);
+    if (USE_VR_MODELS) vrModelOptimizer.setVRMode(true);
     if (mode === 'remote') startRemoteHosting();
     else stopRemoteHosting();
   },
   onSessionEnd: () => {
-    vrChairInstancer.setVRMode(false);
-    vrModelOptimizer.setVRMode(false);
+    if (USE_VR_CHAIRS) vrChairInstancer.setVRMode(false);
+    if (USE_VR_MODELS) vrModelOptimizer.setVRMode(false);
     stopRemoteHosting();
     if (state === 'free') controls.enabled = true;
   },

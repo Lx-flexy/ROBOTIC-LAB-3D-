@@ -16,6 +16,18 @@ export function registerVRSwappable(type, holder, pcObj, opts = {}) {
   vrSwappables.push({ type, holder, pcObj, opts });
 }
 
+function toFloat32Attr(attr) {
+  if (!attr) return null;
+  if (attr.array instanceof Float32Array && !attr.normalized) return attr.clone();
+  const arr = new Float32Array(attr.count * attr.itemSize);
+  for (let i = 0; i < attr.count; i++) {
+    arr[i * attr.itemSize] = attr.getX(i);
+    if (attr.itemSize > 1) arr[i * attr.itemSize + 1] = attr.getY(i);
+    if (attr.itemSize > 2) arr[i * attr.itemSize + 2] = attr.getZ(i);
+  }
+  return new THREE.BufferAttribute(arr, attr.itemSize);
+}
+
 function mergeByMaterial(root) {
   root.updateMatrixWorld(true);
   const buckets = new Map();
@@ -28,13 +40,14 @@ function mergeByMaterial(root) {
       cur = cur.parent;
     }
     const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    const g = obj.geometry.clone();
-    g.applyMatrix4(obj.matrixWorld);
     const clean = new THREE.BufferGeometry();
-    clean.setAttribute('position', g.getAttribute('position'));
-    if (g.getAttribute('normal')) clean.setAttribute('normal', g.getAttribute('normal'));
-    if (g.getAttribute('uv')) clean.setAttribute('uv', g.getAttribute('uv'));
-    if (g.index) clean.setIndex(g.index);
+    clean.setAttribute('position', toFloat32Attr(obj.geometry.getAttribute('position')));
+    const norm = toFloat32Attr(obj.geometry.getAttribute('normal'));
+    if (norm) clean.setAttribute('normal', norm);
+    const uv = toFloat32Attr(obj.geometry.getAttribute('uv'));
+    if (uv) clean.setAttribute('uv', uv);
+    if (obj.geometry.index) clean.setIndex(obj.geometry.index.clone());
+    clean.applyMatrix4(obj.matrixWorld);
     const nonIdx = clean.toNonIndexed();
     if (!buckets.has(mat)) buckets.set(mat, []);
     buckets.get(mat).push(nonIdx);

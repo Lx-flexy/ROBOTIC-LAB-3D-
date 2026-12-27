@@ -24,20 +24,30 @@ export function createVRChairInstancer(scene) {
       const vrChairRoot = await loadGLB('/3d-assets/office_chair_vr.glb');
       vrChairRoot.updateMatrixWorld(true);
 
+      // Dequantize any normalized/integer BufferAttribute to Float32 before applying transforms
+      const toFloat32 = (attr) => {
+        if (!attr) return null;
+        if (attr.array instanceof Float32Array && !attr.normalized) return attr.clone();
+        const arr = new Float32Array(attr.count * attr.itemSize);
+        for (let i = 0; i < attr.count; i++) {
+          arr[i * 3] = attr.getX(i);
+          arr[i * 3 + 1] = attr.getY(i);
+          arr[i * 3 + 2] = attr.getZ(i);
+        }
+        return new THREE.BufferAttribute(arr, attr.itemSize);
+      };
+
       // Merge all meshes of office_chair_vr.glb into 1 BufferGeometry for 1 draw call per zone
       const geoms = [];
       let baseMat = null;
       vrChairRoot.traverse((obj) => {
         if (!obj.isMesh || !obj.geometry) return;
-        const g = obj.geometry.clone();
-        g.applyMatrix4(obj.matrixWorld);
-        // Normalize attributes so mergeGeometries succeeds cleanly
-        const pos = g.getAttribute('position');
-        const norm = g.getAttribute('normal');
         const clean = new THREE.BufferGeometry();
-        clean.setAttribute('position', pos);
+        clean.setAttribute('position', toFloat32(obj.geometry.getAttribute('position')));
+        const norm = toFloat32(obj.geometry.getAttribute('normal'));
         if (norm) clean.setAttribute('normal', norm);
-        if (g.index) clean.setIndex(g.index);
+        if (obj.geometry.index) clean.setIndex(obj.geometry.index.clone());
+        clean.applyMatrix4(obj.matrixWorld);
         geoms.push(clean.toNonIndexed());
         if (!baseMat) {
           const orig = Array.isArray(obj.material) ? obj.material[0] : obj.material;

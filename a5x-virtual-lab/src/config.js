@@ -1,6 +1,9 @@
 /**
  * config.js — Single source of truth for brand, palette, zone data, and hotspots.
  */
+export const USE_VR_MODELS = false; // Keep false so VR uses original workbenches/tables/racks/headsets
+export const USE_VR_CHAIRS = true;  // Re-enable only simplified non-quantized VR chairs first
+
 export const BRAND_NAME = 'SRI PUBLIC SCHOOL';
 export const BRAND_SHORT = 'SRI';
 export const LAB_TITLE = 'Robotics & Innovation Lab';
