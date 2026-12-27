@@ -1,0 +1,9 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/remote",
+      "destination": "/remote.html"
+    }
+  ]
+}
