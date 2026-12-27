@@ -7,6 +7,10 @@ import * as THREE from 'three';
 const registeredChairs = [];
 const registeredPickables = [];
 
+export function getRegisteredChairs() {
+  return registeredChairs;
+}
+
 /**
  * Register a chair group so the player can sit on it in PC or VR mode.
  * @param {import('three').Object3D} obj

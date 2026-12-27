@@ -21,6 +21,7 @@ import { M, Bm, C, canvasTex } from '../../utils/materials.js';
 import { getBakedFloorTexture } from '../props/floor.js';
 import { loadGLB, loadPitchBlackChair, freezeStaticModel, applyWallTextureFromGLB, applyFloorTextureFromGLB } from '../../utils/modelLoader.js';
 import { registerChair, registerPickable } from '../../controls/Interactions.js';
+import { registerVRSwappable } from '../../vr/vrModelOptimizer.js';
 
 export const ARVR_CONFIG = {
   id: 'arvr',
@@ -1374,11 +1375,15 @@ export function buildTeachingZone(parent, cx, floorY) {
   loadGLB('/3d-assets/study_table.glb')
     .then((baseTable) => {
       tablePlacements.forEach(({ x, z }) => {
+        const tableHolder = new THREE.Group();
+        tableHolder.position.set(x, 0, z);
         const table = baseTable.clone(true);
-        table.scale.set(tblW / 3.6, tblH / 0.7805, tblD / 1.2);
-        table.position.set(x, 0, z);
-        g.add(table);
-        freezeStaticModel(table);
+        const sx = tblW / 3.6, sy = tblH / 0.7805, sz = tblD / 1.2;
+        table.scale.set(sx, sy, sz);
+        tableHolder.add(table);
+        g.add(tableHolder);
+        registerVRSwappable('study_table', tableHolder, table, { scale: new THREE.Vector3(sx, sy, sz) });
+        freezeStaticModel(tableHolder);
       });
     })
     .catch((err) => {
@@ -1389,12 +1394,15 @@ export function buildTeachingZone(parent, cx, floorY) {
   loadPitchBlackChair()
     .then((baseChair) => {
       chairPlacements.forEach(({ x, z, yaw }) => {
+        const chairHolder = new THREE.Group();
+        chairHolder.position.set(x, 0, z);
+        chairHolder.rotation.y = yaw;
         const chair = baseChair.clone(true);
-        chair.position.set(x, 0, z);
-        chair.rotation.y = yaw;
-        g.add(chair);
-        registerChair(chair, 1);
-        freezeStaticModel(chair);
+        chairHolder.add(chair);
+        chairHolder.userData.pcMeshGroup = chair;
+        g.add(chairHolder);
+        registerChair(chairHolder, 1);
+        freezeStaticModel(chairHolder);
       });
     })
     .catch((err) => {
@@ -1990,6 +1998,7 @@ function createMiniVrHeadset(parent, x, y, z) {
       hs.position.set(0, -0.02, 0.08);
       g.add(hs);
       registerPickable(hs, 'VR Headset');
+      registerVRSwappable('vr_headset', g, hs);
       freezeStaticModel(g);
     })
     .catch((err) => console.error('[AR/VR Lab] Failed to load vr_headset.glb:', err));
@@ -2245,6 +2254,7 @@ function createGenericVrHeadsetProp(parent, x, y, z) {
       hs.position.set(0, -0.03, 0.22);
       g.add(hs);
       registerPickable(hs, 'VR Headset');
+      registerVRSwappable('vr_headset', g, hs);
       freezeStaticModel(g);
     })
     .catch((err) => console.error('[AR/VR Lab] Failed to load vr_headset.glb:', err));

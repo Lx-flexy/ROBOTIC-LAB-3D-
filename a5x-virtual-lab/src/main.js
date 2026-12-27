@@ -19,6 +19,8 @@ import { setupVRControls } from './controls/VRControls.js';
 import { createInteractionSystem } from './controls/Interactions.js';
 import { TOUR_STOPS } from './config/tour.js';
 import { startHostSession } from './firebase/sessionHost.js';
+import { createVRChairInstancer } from './vr/vrChairInstancer.js';
+import { createVRModelOptimizer } from './vr/vrModelOptimizer.js';
 import { createLoader } from './ui/loader.js';
 import { createMenu, createZoneCard } from './ui/menu.js';
 import { createInfoPanel, findNearestHotspot } from './ui/infoPanel.js';
@@ -98,6 +100,8 @@ const controls = new FirstPersonControls(camera, renderer.domElement, $('#stick'
 let hostSession = null;
 let remoteTargetPose = null;
 const remoteCodeBadge = $('#remote-code-badge');
+const vrChairInstancer = createVRChairInstancer(scene);
+const vrModelOptimizer = createVRModelOptimizer(scene);
 
 async function startRemoteHosting() {
   if (hostSession) return;
@@ -182,10 +186,14 @@ const vrControls = setupVRControls({
     $('#intro')?.classList.add('hidden');
     state = 'free';
     controls.enabled = false;
+    vrChairInstancer.setVRMode(true);
+    vrModelOptimizer.setVRMode(true);
     if (mode === 'remote') startRemoteHosting();
     else stopRemoteHosting();
   },
   onSessionEnd: () => {
+    vrChairInstancer.setVRMode(false);
+    vrModelOptimizer.setVRMode(false);
     stopRemoteHosting();
     if (state === 'free') controls.enabled = true;
   },
@@ -381,10 +389,27 @@ $('#action-prompt')?.addEventListener('click', () => {
 // ══════════════════ ANIMATION LOOP ══════════════════
 const clock = new THREE.Clock();
 let mascotHeadObj = null;
+let vrFrameCount = 0;
+let vrPerfAccum = 0;
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
+
+  if (vrControls.isPresenting()) {
+    vrFrameCount++;
+    vrPerfAccum += dt;
+    if (vrPerfAccum >= 1.0) {
+      const fps = Math.round(vrFrameCount / vrPerfAccum);
+      const { calls, triangles } = renderer.info.render;
+      const { textures, geometries } = renderer.info.memory;
+      const perfLine = `FPS:${fps} | Calls:${calls} | Tris:${Math.round(triangles / 1000)}k | Tex:${textures}`;
+      console.log('[VR Perf]', { fps, calls, triangles, textures, geometries });
+      vrControls.vrMenu.setState({ perfText: perfLine });
+      vrFrameCount = 0;
+      vrPerfAccum = 0;
+    }
+  }
 
   // ── Animated elements ──
   // Spinning print objects

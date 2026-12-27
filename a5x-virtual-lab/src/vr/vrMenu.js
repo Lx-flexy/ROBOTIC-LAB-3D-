@@ -34,6 +34,7 @@ export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRece
     pairingCode: '',
     controllerConnected: false,
     activeStopId: 'entrance',
+    perfText: 'FPS: -- | Calls: -- | Tris: -- | Tex: --',
   };
 
   function redraw() {
@@ -144,10 +145,10 @@ export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRece
       onExitVR?.();
     });
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '16px Segoe UI, sans-serif';
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 17px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('Point right controller & pull Trigger to click', W / 2, 598);
+    ctx.fillText(state.perfText, W / 2, 598);
 
     tex.needsUpdate = true;
   }

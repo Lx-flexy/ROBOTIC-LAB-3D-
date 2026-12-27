@@ -32,6 +32,7 @@ import { createChair } from '../props/furniture.js';
 import { createDrone, createCar, createRoboticArm } from '../props/equipment.js';
 import { loadGLB, freezeStaticModel } from '../../utils/modelLoader.js';
 import { registerPickable } from '../../controls/Interactions.js';
+import { registerVRSwappable } from '../../vr/vrModelOptimizer.js';
 
 export function buildHardwareZone(scene) {
   const anim = { spin: [] };
@@ -53,6 +54,8 @@ export function buildHardwareZone(scene) {
           registerPickable(obj, obj.name.startsWith('iron') ? 'Soldering Iron' : 'Multimeter');
         }
       });
+      registerVRSwappable('electronics_workbench', scene, wb);
+      registerVRSwappable('tool_workbench', scene, wb);
       freezeStaticModel(wb);
     })
     .catch((err) => console.error('[Hardware] Failed to load electronics_workbench.glb:', err));
@@ -106,6 +109,7 @@ export function buildHardwareZone(scene) {
         registerPickable(toolGroup, label);
       }
 
+      registerVRSwappable('tool_workbench', scene, wb);
       freezeStaticModel(wb);
     })
     .catch((err) => console.error('[Hardware] Failed to load tool_workbench.glb:', err));

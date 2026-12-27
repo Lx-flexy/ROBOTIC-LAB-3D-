@@ -6,6 +6,7 @@ import { box, cyl, put } from '../../utils/geometry.js';
 import { M, Bm, C, canvasTex } from '../../utils/materials.js';
 import { loadGLB, loadPitchBlackChair, freezeStaticModel } from '../../utils/modelLoader.js';
 import { registerChair } from '../../controls/Interactions.js';
+import { registerVRSwappable } from '../../vr/vrModelOptimizer.js';
 
 /** Long study/side table (GLB) */
 export function createTable(parent, w, d, x, z, h = 0.8) {
@@ -16,12 +17,12 @@ export function createTable(parent, w, d, x, z, h = 0.8) {
   loadGLB('/3d-assets/study_table.glb')
     .then((tableModel) => {
       // study_table.glb natural size: 3.6m (X) x 0.7805m (Y) x 1.2m (Z)
-      tableModel.scale.set(
-        w / 3.6,
-        Math.max(0.5, (h - 0.05) / 0.7805),
-        d / 1.2
-      );
+      const sx = w / 3.6;
+      const sy = Math.max(0.5, (h - 0.05) / 0.7805);
+      const sz = d / 1.2;
+      tableModel.scale.set(sx, sy, sz);
       g.add(tableModel);
+      registerVRSwappable('study_table', g, tableModel, { scale: new THREE.Vector3(sx, sy, sz) });
       freezeStaticModel(g);
     })
     .catch((err) => {
@@ -112,6 +113,7 @@ export function createChair(parent, x, z, ry = 0, _opts = {}) {
       // office_chair.glb faces +Z; rotate 180deg to match createChair's -Z forward convention
       chairModel.rotation.y = Math.PI;
       g.add(chairModel);
+      g.userData.pcMeshGroup = chairModel;
       registerChair(g, -1);
       freezeStaticModel(g);
     })
@@ -183,8 +185,10 @@ export function createRack(parent, x, z, ry = 0, w = 2.6, h = 2.2, d = 0.52) {
   loadGLB('/3d-assets/metal_wood_shelf_textured.glb')
     .then((shelfModel) => {
       // metal_wood_shelf_textured.glb natural size: 2.0m (X) x 2.0m (Y) x 0.45m (Z)
-      shelfModel.scale.set(w / 2.0, h / 2.0, d / 0.45);
+      const sx = w / 2.0, sy = h / 2.0, sz = d / 0.45;
+      shelfModel.scale.set(sx, sy, sz);
       g.add(shelfModel);
+      registerVRSwappable('rack', g, shelfModel, { scale: new THREE.Vector3(sx, sy, sz) });
       freezeStaticModel(g);
     })
     .catch((err) => {
