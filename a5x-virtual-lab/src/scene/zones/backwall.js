@@ -1880,11 +1880,11 @@ export function buildBackWall(scene) {
   // Pegboard with tools (2 pliers, 4 screwdrivers, ruler, caliper, orange tool cup)
   createPegboardWithTools(scene, -13.1, 1.62, -14.73);
 
-  // Right Open Shelving Unit (black metal + wood shelves with models & storage boxes)
-  createOpenShelfUnit(scene, -8.2, 0.0, -14.25);
+  // Right Open Shelving Unit (metal_wood_shelf_textured.glb)
+  createRack(scene, -7.35, -14.25, 0, 1.25, 2.10, 0.48);
 
-  // Single task chair: black frame, vibrant orange seat cushion (facing the desk)
-  createChair(scene, -10.2, -13.1, Math.PI, { orangeSeat: true });
+  // Single task chair: pitch black (facing the 3D Printing desk)
+  createChair(scene, -10.2, -13.35, 0, { orangeSeat: true });
 
   // Full-sized floor plant near corner
   createFloorPlant(scene, -15.5, 0.0, -13.8);
@@ -1930,8 +1930,8 @@ export function buildBackWall(scene) {
   // Floating black shelf with warm LED strip underneath, 3 stacked books ("Adobe Illustrator", "Adobe Photoshop", "Blender 3D"), RC car, white mug with SRI logo & waving mascot
   createDesignFloatingShelfWithProps(scene, 0.0, 2.45, -14.58, anim);
 
-  // Right industrial rack: base 2-door cabinet with silver handles, 2 black pen-nib boxes, clear electronics box, and quadcopter drone ON top shelf
-  createDesigningZoneRack(scene, 3.2, -14.25);
+  // Right industrial rack (metal_wood_shelf_textured.glb)
+  createRack(scene, 3.2, -14.25, 0, 1.25, 2.15, 0.52);
 
   // Window with dark frame next to the rack
   createWindow(scene, 4.8, 2.8, -14.73, 0, 1.8, 1.6);
@@ -1971,8 +1971,8 @@ export function buildBackWall(scene) {
   // Floating black shelf with warm LED strip underneath, 3 stacked books, RC car, white mug & waving robot mascot
   createFloatingShelfWithProps(scene, 10.9, 2.45, -14.58, anim);
 
-  // Right industrial rack: base 2-door cabinet with silver handles, 2 black </> boxes, clear electronics box, and quadcopter drone ON top shelf
-  createCodingZoneRack(scene, 14.1, -14.25);
+  // Right industrial rack (metal_wood_shelf_textured.glb)
+  createRack(scene, 14.1, -14.25, 0, 1.25, 2.15, 0.52);
 
   // Soft directional window daylight illuminating the workstation from the right
   const windowLight = new THREE.DirectionalLight(0xfff5e6, 0.85);

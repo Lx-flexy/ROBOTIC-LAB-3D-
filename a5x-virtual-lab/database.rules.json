@@ -1,0 +1,27 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "sessions": {
+      "$code": {
+        ".read": "auth != null && ($code.matches(/^[0-9]{4}$/)) && (!data.exists() || data.child('hostUid').val() === auth.uid || data.child('controllerUid').val() === auth.uid || data.child('controllerUid').val() === null)",
+        ".write": "auth != null && $code.matches(/^[0-9]{4}$/) && (!data.exists() || data.child('hostUid').val() === auth.uid || data.child('controllerUid').val() === auth.uid)",
+        "hostUid": {
+          ".validate": "newData.isString() && newData.val() === auth.uid || (data.exists() && newData.val() === data.val())"
+        },
+        "controllerUid": {
+          ".write": "auth != null && $code.matches(/^[0-9]{4}$/) && data.parent().exists() && ((data.val() === null && newData.val() === auth.uid) || (data.val() === auth.uid && (newData.val() === auth.uid || newData.val() === null)) || (newData.val() === null && data.parent().child('hostUid').val() === auth.uid))",
+          ".validate": "newData.val() === null || (newData.isString() && newData.val() === auth.uid)"
+        },
+        "visitorPose": {
+          "x": { ".validate": "newData.isNumber() && newData.val() >= -25 && newData.val() <= 40" },
+          "z": { ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 35" },
+          "yaw": { ".validate": "newData.isNumber()" }
+        },
+        "commands": {
+          "ts": { ".validate": "newData.isNumber()" }
+        }
+      }
+    }
+  }
+}

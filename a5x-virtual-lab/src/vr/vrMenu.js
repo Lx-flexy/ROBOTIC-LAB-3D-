@@ -1,0 +1,183 @@
+/**
+ * vr/vrMenu.js — Interactive 3D Wrist/Hand Menu for Meta Quest VR
+ * Features: Tour Stops, Info On/Off, Audio On/Off, Seated/Standing Height,
+ *           Switch to Remote / Leave Remote, Pairing Code Display, Exit VR.
+ */
+import * as THREE from 'three';
+import { TOUR_STOPS } from '../config/tour.js';
+
+export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRecenterHeight, onSwitchMode, onExitVR }) {
+  const W = 640;
+  const H = 640;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 4;
+
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.42),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
+  );
+  mesh.name = 'vrMenuPanel';
+  // Mounted above left wrist tilted comfortably toward the user
+  mesh.position.set(0.06, 0.16, -0.04);
+  mesh.rotation.set(-0.55, 0.25, 0);
+
+  const buttons = [];
+  let state = {
+    infoOn: true,
+    audioOn: true,
+    seated: false,
+    mode: 'standalone', // 'standalone' | 'remote'
+    pairingCode: '',
+    controllerConnected: false,
+    activeStopId: 'entrance',
+  };
+
+  function redraw() {
+    buttons.length = 0;
+    ctx.clearRect(0, 0, W, H);
+
+    // Panel background
+    ctx.fillStyle = 'rgba(15, 28, 54, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(8, 8, W - 16, H - 16, 26);
+    ctx.fill();
+    ctx.strokeStyle = '#ff7a00';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Header
+    ctx.fillStyle = '#ff7a00';
+    ctx.font = 'bold 26px Segoe UI, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('A5X VR MENU', 28, 42);
+
+    if (state.mode === 'remote' && state.pairingCode) {
+      ctx.fillStyle = state.controllerConnected ? '#22c55e' : '#facc15';
+      ctx.font = 'bold 22px monospace';
+      ctx.textAlign = 'right';
+      const label = state.controllerConnected
+        ? `REMOTE LINKED (${state.pairingCode})`
+        : `CODE: ${state.pairingCode}`;
+      ctx.fillText(label, W - 28, 42);
+    } else {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 18px Segoe UI, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('STANDALONE', W - 28, 42);
+    }
+
+    const addBtn = (x, y, w, h, label, bg, action) => {
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 12);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x + w / 2, y + h / 2);
+      buttons.push({ x, y, w, h, action });
+    };
+
+    // Tour Stops Grid (2 columns)
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 18px Segoe UI, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('TOUR STOPS', 28, 84);
+
+    const cols = 2;
+    const bw = 282;
+    const bh = 52;
+    const gapX = 20;
+    const gapY = 12;
+    TOUR_STOPS.forEach((stop, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const bx = 28 + col * (bw + gapX);
+      const by = 104 + row * (bh + gapY);
+      const isActive = stop.id === state.activeStopId;
+      addBtn(
+        bx,
+        by,
+        bw,
+        bh,
+        stop.name.slice(0, 20),
+        isActive ? '#ff7a00' : '#1e3a6e',
+        () => {
+          state.activeStopId = stop.id;
+          redraw();
+          onSelectStop?.(stop);
+        }
+      );
+    });
+
+    // Bottom Controls Row 1: Info, Audio, Height
+    const row1Y = 440;
+    addBtn(28, row1Y, 184, 54, `Info: ${state.infoOn ? 'ON' : 'OFF'}`, state.infoOn ? '#0284c7' : '#334155', () => {
+      state.infoOn = !state.infoOn;
+      redraw();
+      onToggleInfo?.(state.infoOn);
+    });
+    addBtn(228, row1Y, 184, 54, `Audio: ${state.audioOn ? 'ON' : 'OFF'}`, state.audioOn ? '#0284c7' : '#334155', () => {
+      state.audioOn = !state.audioOn;
+      redraw();
+      onToggleAudio?.(state.audioOn);
+    });
+    addBtn(428, row1Y, 184, 54, state.seated ? 'Height: Seated' : 'Height: Stand', '#475569', () => {
+      state.seated = !state.seated;
+      redraw();
+      onRecenterHeight?.(state.seated);
+    });
+
+    // Bottom Controls Row 2: Switch Remote / Standalone + Exit VR
+    const row2Y = 510;
+    const modeLabel = state.mode === 'remote' ? 'Leave Remote' : 'Switch to Remote';
+    addBtn(28, row2Y, 384, 58, modeLabel, state.mode === 'remote' ? '#b45309' : '#0f766e', () => {
+      onSwitchMode?.();
+    });
+    addBtn(428, row2Y, 184, 58, 'Exit VR', '#dc2626', () => {
+      onExitVR?.();
+    });
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '16px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Point right controller & pull Trigger to click', W / 2, 598);
+
+    tex.needsUpdate = true;
+  }
+
+  redraw();
+
+  function handleRaycast(raycaster) {
+    if (!mesh.visible) return false;
+    const hits = raycaster.intersectObject(mesh, false);
+    if (!hits.length || !hits[0].uv) return false;
+    const px = hits[0].uv.x * W;
+    const py = (1 - hits[0].uv.y) * H;
+    for (const btn of buttons) {
+      if (px >= btn.x && px <= btn.x + btn.w && py >= btn.y && py <= btn.y + btn.h) {
+        btn.action();
+        return true;
+      }
+    }
+    return true; // consumed ray on menu background
+  }
+
+  return {
+    mesh,
+    handleRaycast,
+    setState(partial) {
+      Object.assign(state, partial);
+      redraw();
+    },
+    toggleVisible() {
+      mesh.visible = !mesh.visible;
+    },
+  };
+}

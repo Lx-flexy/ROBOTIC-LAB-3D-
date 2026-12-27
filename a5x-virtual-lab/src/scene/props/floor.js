@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { box } from '../../utils/geometry.js';
 import { M } from '../../utils/materials.js';
+import { applyFloorTextureFromGLB } from '../../utils/modelLoader.js';
 
 let _cachedFloorTex = null;
 
@@ -22,14 +23,17 @@ let _cachedFloorTex = null;
 export function createHallFloor(scene) {
   const g = new THREE.Group();
 
-  // 1. Single structural slab with baked gray marble floor material
+  // 1. Single structural slab with polished grey tile floor material
   const floorTex = getBakedFloorTexture();
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
     color: 0xffffff,
     roughness: 0.35,
     metalness: 0.0,
-    envMapIntensity: 0.0, // Clean non-flickering specular
+    envMapIntensity: 0.15,
+  });
+  applyFloorTextureFromGLB(floorMat, '/3d-assets/tile_polished_grey.glb', 20, 15).catch((err) => {
+    console.error('[Floor] Failed to apply tile_polished_grey.glb:', err);
   });
 
   // Top surface is at y = 0.05, bottom at y = -0.05, exactly meeting the walls & baseboard

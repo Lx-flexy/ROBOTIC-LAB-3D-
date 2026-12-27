@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { box, cyl, put } from '../../utils/geometry.js';
 import { M, Bm, C, canvasTex } from '../../utils/materials.js';
-import { createChair, createPlant } from '../props/furniture.js';
+import { createChair, createPlant, createSign } from '../props/furniture.js';
 import {
   createPrinter,
   createDrone,
@@ -20,6 +20,7 @@ import {
 import { BRAND_SHORT, WALL_TEXTS } from '../../config.js';
 import { createRoboticsLabMural, createRightWallSideMural } from '../props/wallmurals.js';
 import { createInteractiveDoor } from '../props/door.js';
+import { loadGLB, freezeStaticModel } from '../../utils/modelLoader.js';
 
 export function buildRightWall(scene) {
   const RW = 19.78;          // Right wall inner surface X
@@ -27,104 +28,19 @@ export function buildRightWall(scene) {
   const anim = { spin: [] };
 
   // ═════════════════════════════════════════════════════════════════════════════
-  // 1. CONTINUOUS MAKER WORKBENCH (from z = -12.6 to z = +2.4, length = 15.0m)
+  // 1. SIDE PRESENTER DESK (front_panel_desk.glb) + 1 PITCH-BLACK CHAIR
   // ═════════════════════════════════════════════════════════════════════════════
-  const benchGroup = new THREE.Group();
-  scene.add(benchGroup);
+  loadGLB('/3d-assets/front_panel_desk.glb')
+    .then((desk) => {
+      desk.rotation.y = RR; // Front modesty panel faces -X into the room
+      desk.position.set(18.35, 0.05, -8.5);
+      scene.add(desk);
+      freezeStaticModel(desk);
+    })
+    .catch((err) => console.error('[RightWall] Failed to load front_panel_desk.glb:', err));
 
-  const benchX = 19.38;       // Center of workbench in X
-  const benchW = 0.76;        // Depth from wall (along X)
-  const benchL = 15.0;        // Total length (along Z)
-  const benchZ = -5.1;        // Center in Z (spans -12.6 to +2.4)
-  const topY = 0.82;          // Tabletop height
-
-  // Solid wood tabletop (warm honey-wood finish)
-  box(benchGroup, benchW, 0.05, benchL, M(C.wood, { roughness: 0.4 }), benchX, topY, benchZ);
-
-  // Lower wooden storage shelf (underneath the desk)
-  box(benchGroup, benchW - 0.08, 0.03, benchL - 0.2, M(C.wood, { roughness: 0.5 }), benchX, 0.22, benchZ);
-
-  // Black steel support frame legs at intervals of ~2.5m along Z
-  const legZPositions = [-12.5, -10.0, -7.5, -5.1, -2.7, -0.3, 2.3];
-  legZPositions.forEach(lz => {
-    // Outer leg (room side)
-    box(benchGroup, 0.05, topY, 0.05, M(C.black, { roughness: 0.5 }), benchX - benchW / 2 + 0.03, topY / 2, lz);
-    // Inner leg (wall side)
-    box(benchGroup, 0.05, topY, 0.05, M(C.black, { roughness: 0.5 }), benchX + benchW / 2 - 0.03, topY / 2, lz);
-    // Crossbar under top
-    box(benchGroup, benchW - 0.06, 0.04, 0.04, M(C.black), benchX, topY - 0.04, lz);
-    // Crossbar supporting lower shelf
-    box(benchGroup, benchW - 0.06, 0.03, 0.03, M(C.black), benchX, 0.20, lz);
-  });
-
-  // Longitudinal steel rails
-  box(benchGroup, 0.04, 0.04, benchL, M(C.black), benchX - benchW / 2 + 0.03, topY - 0.04, benchZ);
-  box(benchGroup, 0.04, 0.04, benchL, M(C.black), benchX + benchW / 2 - 0.03, topY - 0.04, benchZ);
-
-  // Storage boxes and organizer bins on the lower shelf (y = 0.24)
-  const storageBins = [
-    { z: -11.8, w: 0.5, col: C.orange, label: 'PARTS' },
-    { z: -11.2, w: 0.5, col: 0x222225, label: 'TOOLS' },
-    { z: -8.8, w: 0.6, col: C.white, label: 'SENSORS' },
-    { z: -8.1, w: 0.6, col: C.orange, label: 'MOTORS' },
-    { z: -6.4, w: 0.7, col: 0x1b1b1f, label: 'HARDWARE' },
-    { z: -3.8, w: 0.55, col: C.orange, label: 'PROJECTS' },
-    { z: -1.8, w: 0.6, col: 0x2f6bff, label: 'CABLES' },
-    { z: 0.8, w: 0.6, col: C.white, label: 'BOARDS' },
-    { z: 1.6, w: 0.55, col: C.orange, label: 'BATTERIES' },
-  ];
-  storageBins.forEach(b => {
-    // Bin body
-    box(benchGroup, 0.5, 0.22, b.w, M(b.col, { roughness: 0.6 }), benchX, 0.35, b.z);
-    // Bin lid / rim
-    box(benchGroup, 0.52, 0.03, b.w + 0.02, M(C.black), benchX, 0.46, b.z);
-  });
-
-  // Two student chairs tucked under the open leg bays (at z = -10.0 and z = -5.1)
-  createChair(scene, benchX - 0.6, -10.0, Math.PI / 2);
-  createChair(scene, benchX - 0.6, -5.1, Math.PI / 2);
-
-  // ═════════════════════════════════════════════════════════════════════════════
-  // 2. WORKBENCH TOP ITEMS (y = topY + half_height = sitting rock-solid on wood)
-  // ═════════════════════════════════════════════════════════════════════════════
-  const itemY = topY + 0.025; // 0.845m (exactly on tabletop)
-
-  // (a) Laptop at z = -12.0
-  createLaptop(scene, benchX, itemY, -12.0, -Math.PI / 2);
-
-  // (b) 3D Printer at z = -10.6 (Bambu Lab style with animated rotating print)
-  const printerObj = createPrinter(scene, benchX, itemY, -10.6);
-  anim.spin.push(printerObj);
-
-  // (c) Filament Spool Rack at z = -9.2 (6 colorful spools on rack)
-  createSpoolRack(scene, benchX, itemY, -9.2, -Math.PI / 2);
-
-  // (d) Multi-drawer Component Storage Cabinet at z = -8.0
-  createPartsOrganizer(scene, benchX, itemY, -8.0, -Math.PI / 2);
-
-  // (e) 4WD Robot Car at z = -6.8
-  createCar(scene, benchX, itemY, -6.8, 0xffc400);
-
-  // (f) 6-Axis Robotic Arm at z = -5.1 (center stage below TV)
-  createRoboticArm(scene, benchX, itemY, -5.1, 0.65);
-
-  // (g) Quadcopter Test Drone at z = -3.6
-  createDrone(scene, benchX, itemY + 0.08, -3.6);
-
-  // (h) Second Robot Car at z = -2.3
-  createCar(scene, benchX, itemY, -2.3, 0x2f6bff);
-
-  // (i) Second Component Organizer at z = -1.1
-  createPartsOrganizer(scene, benchX, itemY, -1.1, -Math.PI / 2);
-
-  // (j) Small Potted Plant at z = 0.4
-  createPlant(scene, benchX, itemY, 0.4, 0.5);
-
-  // (k) Small trophy / 3D model at z = 1.6
-  cyl(scene, 0.08, 0.12, 0.22, M(C.orange), benchX, itemY + 0.11, 1.6, 12);
-  const trophyBall = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), M(C.wood));
-  trophyBall.position.set(benchX, itemY + 0.26, 1.6);
-  scene.add(trophyBall);
+  // Single pitch-black chair behind the desk facing -X into the room
+  createChair(scene, 19.05, -8.5, RR);
 
   // ═════════════════════════════════════════════════════════════════════════════
   // 3. WALL GRAPHICS & EMBEDDED OBJECTS (Above Workbench, Y: 1.5 to 5.6)
@@ -254,90 +170,29 @@ export function buildRightWall(scene) {
   });
   const wallTitleMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(6.6, 1.5),
-    new THREE.MeshBasicMaterial({ map: wallTitleTex, transparent: true })
+    new THREE.MeshBasicMaterial({
+      map: wallTitleTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
   );
-  // Positioned comfortably between y = 4.2 and y = 5.7 (well below ceiling!)
-  put(scene, wallTitleMesh, RW, 4.9, -5.1, RR);
+  // Positioned cleanly in front of the mural and below ceiling
+  put(scene, wallTitleMesh, RW - 0.04, 4.9, -5.1, RR);
 
-  // 2. Large Smart TV (Center at z = -5.1, y = 2.8)
+  // 2. Large Smart Interactive Display (smart_interactive_display_black.glb, Center at z = -5.1, y = 2.75)
   const tvW = 3.6, tvH = 2.1;
-  const smartTvTex = canvasTex(1024, 600, (g, w, h) => {
-    // Deep blue background with orange swoosh
-    g.fillStyle = '#0f2038';
-    g.fillRect(0, 0, w, h);
-
-    // Orange dynamic wave at bottom
-    g.fillStyle = '#ff7a00';
-    g.beginPath();
-    g.moveTo(0, h * 0.7);
-    g.bezierCurveTo(w * 0.3, h * 0.55, w * 0.7, h * 0.85, w, h * 0.65);
-    g.lineTo(w, h);
-    g.lineTo(0, h);
-    g.closePath();
-    g.fill();
-
-    // Tree logo icon
-    g.fillStyle = '#ff7a00';
-    const tx = w / 2, ty = 90;
-    for (let a = -3; a <= 3; a++) {
-      const ang = (a * 15 * Math.PI) / 180;
-      g.beginPath();
-      g.ellipse(tx + Math.sin(ang) * 28, ty - Math.cos(ang) * 28, 8, 16, ang, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    // Screen Title
-    g.fillStyle = '#ffffff';
-    g.font = `bold 54px 'Segoe UI', sans-serif`;
-    g.textAlign = 'center';
-    g.fillText(`${BRAND_SHORT} Robotics Lab`, tx, 160);
-
-    // Subtitle
-    g.font = `24px 'Segoe UI', sans-serif`;
-    g.fillStyle = 'rgba(255, 255, 255, 0.8)';
-    g.fillText('Innovation & Applied STEM Center', tx, 205);
-
-    // 4 App Icon Cards
-    const cards = [
-      { name: 'Robotics', icon: '🤖' },
-      { name: 'Coding', icon: '</>' },
-      { name: 'IoT', icon: '📡' },
-      { name: 'Drones', icon: '🚁' },
-    ];
-    cards.forEach((c, i) => {
-      const cardX = 160 + i * 190;
-      const cardY = 320;
-      // White rounded box
-      g.fillStyle = 'rgba(255, 255, 255, 0.95)';
-      g.beginPath();
-      g.roundRect(cardX, cardY, 140, 110, 14);
-      g.fill();
-
-      // Card icon
-      g.font = '38px sans-serif';
-      g.fillStyle = '#14284b';
-      g.fillText(c.icon, cardX + 70, cardY + 50);
-
-      // Card title
-      g.font = 'bold 20px sans-serif';
-      g.fillStyle = '#14284b';
-      g.fillText(c.name, cardX + 70, cardY + 90);
-    });
-  });
-
-  // TV Screen mesh
-  const tvScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(tvW, tvH),
-    new THREE.MeshBasicMaterial({ map: smartTvTex })
-  );
-  put(scene, tvScreen, RW - 0.04, 2.75, -5.1, RR);
-
-  // TV Outer Frame / Bezel (thin black frame with metallic edge)
-  box(scene, 0.06, tvH + 0.1, tvW + 0.1, M(C.black, { roughness: 0.3 }), RW - 0.02, 2.75, -5.1);
-
-  // Webcam mounted on top center of TV
-  box(scene, 0.08, 0.04, 0.18, M(0x222222), RW - 0.04, 2.75 + tvH / 2 + 0.04, -5.1);
-  cyl(scene, 0.015, 0.015, 0.02, Bm(0x33b5ff), RW - 0.09, 2.75 + tvH / 2 + 0.04, -5.1, 8).rotation.z = Math.PI / 2;
+  loadGLB('/3d-assets/smart_interactive_display_black.glb')
+    .then((display) => {
+      display.rotation.y = RR;
+      display.scale.set(tvW / 1.736, tvH / 1.075, 1.0);
+      display.position.set(RW - 0.02, 2.75 - tvH / 2, -5.1);
+      scene.add(display);
+      freezeStaticModel(display);
+    })
+    .catch((err) => console.error('[RightWall] Failed to load smart_interactive_display_black.glb:', err));
 
   // ── (D) Neat Row of 4 Framed Pictures + Floating Trophy Shelf above Long Workbench (z = -3.5 to -0.1) ──
   createFramedRowAndTrophyShelf(scene, RW, RR);
@@ -354,6 +209,13 @@ export function buildRightWall(scene) {
 
   // ── (H) Interactive Hinged Door leading to Meeting Room (pivot at hinge z = 4.15m, center z = 4.8m) ──
   createInteractiveDoor(scene);
+
+  // ── (H2) Themed "VR LAB" Sign Board above Door (z = 4.80, y = 2.88) ──
+  box(scene, 0.04, 0.46, 1.46, M(C.navy, { roughness: 0.4 }), RW - 0.02, 2.88, 4.80);
+  const vrDoorSign = createSign('VR LAB', 1.42, 0.42, { bar: true });
+  vrDoorSign.material.polygonOffset = true;
+  vrDoorSign.material.polygonOffsetFactor = -2;
+  put(scene, vrDoorSign, RW - 0.045, 2.88, 4.80, RR);
 
   // ── (I) Two Floating Wooden Shelves with Plant & Test Drone beside Door (z = 5.95) ──
   createWallShelvesUnit(scene, RW, RR, 5.95);

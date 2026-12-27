@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { gsap } from 'gsap';
 import { ZONES, BRAND_SHORT, LAB_TITLE } from './config.js';
 import { detectQuality, showWebGLFallback } from './utils/performance.js';
+import { preloadLabAssets } from './utils/modelLoader.js';
 import { buildShell } from './scene/building.js';
 import { buildCentre } from './scene/zones/centre.js';
 import { buildBackWall } from './scene/zones/backwall.js';
@@ -14,6 +15,10 @@ import { buildHardwareZone } from './scene/zones/hardware.js';
 import { buildArVrLab } from './scene/zones/arvr.js';
 import { getInteractiveDoor } from './scene/props/door.js';
 import { FirstPersonControls } from './controls/FirstPersonControls.js';
+import { setupVRControls } from './controls/VRControls.js';
+import { createInteractionSystem } from './controls/Interactions.js';
+import { TOUR_STOPS } from './config/tour.js';
+import { startHostSession } from './firebase/sessionHost.js';
 import { createLoader } from './ui/loader.js';
 import { createMenu, createZoneCard } from './ui/menu.js';
 import { createInfoPanel, findNearestHotspot } from './ui/infoPanel.js';
@@ -60,6 +65,7 @@ scene.add(sun);
 // ══════════════════ BUILD WORLD ══════════════════
 const loader = createLoader();
 loader.update(0.1);
+preloadLabAssets();
 
 const { doors, animParts, mascot } = buildShell(scene);
 loader.update(0.3);
@@ -87,8 +93,128 @@ try {
 }
 loader.update(0.98);
 
-// ══════════════════ CONTROLS ══════════════════
+// ══════════════════ CONTROLS (Desktop / Mobile + Meta Quest WebXR) ══════════════════
 const controls = new FirstPersonControls(camera, renderer.domElement, $('#stick'));
+let hostSession = null;
+let remoteTargetPose = null;
+const remoteCodeBadge = $('#remote-code-badge');
+
+async function startRemoteHosting() {
+  if (hostSession) return;
+  try {
+    hostSession = await startHostSession({
+      getPose: () => {
+        const p = vrControls.isPresenting() ? vrControls.vrRig.position : camera.position;
+        const yaw = vrControls.isPresenting() ? vrControls.vrRig.rotation.y + camera.rotation.y : controls.yaw;
+        return { x: p.x, z: p.z, yaw };
+      },
+      onControllerChange(connected, reason) {
+        vrControls.setRemoteControlActive(connected);
+        if (remoteCodeBadge) {
+          remoteCodeBadge.textContent = connected
+            ? `📡 Remote Connected (${hostSession.code})`
+            : `📡 VR Code: ${hostSession.code} (Waiting...)`;
+        }
+        if (connected) {
+          vrControls.vrHud.showStatusBanner('Remote Connected', 'Controller is now guiding your tour.', 3000);
+        } else {
+          remoteTargetPose = null;
+          vrControls.vrHud.showStatusBanner('Remote Disconnected', reason || 'Switched to standalone VR controls.', 4000);
+        }
+      },
+      onCommand(cmd) {
+        if (cmd.type === 'stop') {
+          const stop = TOUR_STOPS.find((s) => s.id === cmd.stopId);
+          if (stop) {
+            remoteTargetPose = null;
+            vrControls.goToStop(stop, { useFade: true });
+            hostSession?.updateActiveStop(stop.id);
+          }
+        } else if (cmd.type === 'teleport') {
+          remoteTargetPose = null;
+          vrControls.teleportRig(cmd.x, cmd.z, null, true);
+        } else if (cmd.type === 'walk') {
+          remoteTargetPose = { x: cmd.x, z: cmd.z };
+        } else if (cmd.type === 'marker') {
+          vrControls.vrHud.setRemoteMarker(cmd.clear ? null : { x: cmd.x, z: cmd.z });
+        } else if (cmd.type === 'info') {
+          vrControls.vrHud.setInfoEnabled(Boolean(cmd.enabled));
+          vrControls.vrMenu.setState({ infoOn: Boolean(cmd.enabled) });
+        } else if (cmd.type === 'audio') {
+          vrControls.vrHud.setAudioEnabled(Boolean(cmd.enabled));
+          vrControls.vrMenu.setState({ audioOn: Boolean(cmd.enabled) });
+        } else if (cmd.type === 'door') {
+          getInteractiveDoor()?.toggle();
+        }
+      },
+    });
+    vrControls.vrMenu.setState({ mode: 'remote', pairingCode: hostSession.code, controllerConnected: false });
+    if (remoteCodeBadge) {
+      remoteCodeBadge.textContent = `📡 VR Code: ${hostSession.code} — Open /remote`;
+      remoteCodeBadge.classList.remove('hidden');
+    }
+    vrControls.vrHud.showStatusBanner(`Remote Code: ${hostSession.code}`, 'Open /remote on phone/laptop & enter code.', 6000);
+  } catch (err) {
+    console.error('[RemoteHost] Failed to start:', err);
+    vrControls.setMode('standalone');
+    vrControls.vrHud.showStatusBanner('Offline / Firebase Error', 'Falling back to Standalone VR mode.', 4000);
+  }
+}
+
+async function stopRemoteHosting() {
+  remoteTargetPose = null;
+  vrControls.setRemoteControlActive(false);
+  vrControls.vrHud.setRemoteMarker(null);
+  if (remoteCodeBadge) remoteCodeBadge.classList.add('hidden');
+  if (hostSession) {
+    await hostSession.stop();
+    hostSession = null;
+  }
+}
+
+const vrControls = setupVRControls({
+  renderer,
+  scene,
+  camera,
+  getDoor: getInteractiveDoor,
+  onSessionStart: (mode) => {
+    doors.forEach((d) => { d.pivot.rotation.y = d.s * -1.7; });
+    $('#intro')?.classList.add('hidden');
+    state = 'free';
+    controls.enabled = false;
+    if (mode === 'remote') startRemoteHosting();
+    else stopRemoteHosting();
+  },
+  onSessionEnd: () => {
+    stopRemoteHosting();
+    if (state === 'free') controls.enabled = true;
+  },
+});
+
+vrControls.setOnModeSwitchRequest((currentMode) => {
+  if (currentMode === 'remote') {
+    stopRemoteHosting();
+    vrControls.setMode('standalone');
+    vrControls.vrHud.showStatusBanner('Standalone VR', 'You now have full manual control.', 3000);
+  } else {
+    vrControls.setMode('remote');
+    startRemoteHosting();
+  }
+});
+
+const actionPromptEl = $('#action-prompt');
+const interactions = createInteractionSystem({
+  camera,
+  controls,
+  vrControls,
+  promptEl: actionPromptEl,
+});
+vrControls.setOnSelectAction((ctrl) => interactions.handleAction(ctrl));
+vrControls.setOnMoveInput(() => interactions.standUp());
+
+$('#vrStandaloneBtn')?.addEventListener('click', () => vrControls.enterVRSession('standalone'));
+$('#vrRemoteBtn')?.addEventListener('click', () => vrControls.enterVRSession('remote'));
+$('#vr-toggle')?.addEventListener('click', () => vrControls.toggleVRSession());
 
 // ══════════════════ UI ══════════════════
 const zoneCard = createZoneCard();
@@ -109,20 +235,38 @@ createMenu((zone) => {
       door.toggle(true);
     }
   }
-  // Smooth fly-to teleport
-  gsap.to(camera.position, {
-    x: zone.stand[0],
-    z: zone.stand[1],
-    y: 1.7,
-    duration: 1.2,
-    ease: 'power2.inOut',
-    onComplete: () => controls.setYaw(zone.yaw),
-  });
+  // Smooth fly-to teleport (or instant rig move in VR)
+  if (vrControls.isPresenting()) {
+    vrControls.teleportRig(zone.stand[0], zone.stand[1], zone.yaw);
+  } else {
+    gsap.to(camera.position, {
+      x: zone.stand[0],
+      z: zone.stand[1],
+      y: 1.7,
+      duration: 1.2,
+      ease: 'power2.inOut',
+      onComplete: () => controls.setYaw(zone.yaw),
+    });
+  }
 });
 
 loader.update(1.0);
 createSoundToggle();
-setTimeout(() => loader.hide(), 400);
+loader.ready();
+
+$('#loaderPcBtn')?.addEventListener('click', () => {
+  loader.hide();
+});
+
+$('#loaderVrStandaloneBtn')?.addEventListener('click', () => {
+  loader.hide();
+  vrControls.enterVRSession('standalone');
+});
+
+$('#loaderVrRemoteBtn')?.addEventListener('click', () => {
+  loader.hide();
+  vrControls.enterVRSession('remote');
+});
 
 // ══════════════════ RESIZE ══════════════════
 function onResize() {
@@ -205,9 +349,17 @@ renderer.domElement.addEventListener('click', (e) => {
   handleInteraction(e.clientX, e.clientY);
 });
 
-// Key E for door open/close or closing active popup
+// Key E for door, Key F for sit/pick-up, WASD stands up if seated
 window.addEventListener('keydown', (e) => {
   if (state !== 'free') return;
+  if (e.key === 'f' || e.key === 'F') {
+    interactions.handleAction(null);
+    return;
+  }
+  if (interactions.isSeated() && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+    interactions.standUp();
+    return;
+  }
   if (e.key === 'e' || e.key === 'E') {
     if (infoPanel.isOpen()) {
       infoPanel.hide();
@@ -228,6 +380,7 @@ $('#action-prompt')?.addEventListener('click', () => {
 
 // ══════════════════ ANIMATION LOOP ══════════════════
 const clock = new THREE.Clock();
+let mascotHeadObj = null;
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -247,20 +400,14 @@ renderer.setAnimationLoop(() => {
   if (arvrAnim?.fans) {
     arvrAnim.fans.forEach((f) => { f.rotation.y += dt * 4.5; });
   }
-  // Hovering drone (bob)
-  testingAnim.bob.forEach((o) => {
-    o.position.y = 3.5 + Math.sin(elapsed * 2) * 0.2;
-    o.rotation.y += dt * 0.8;
-  });
-  // Soccer ball movement
-  if (testingAnim.ball) {
-    testingAnim.ball.position.x = -15.5 + Math.sin(elapsed * 0.7) * 1.5;
-    testingAnim.ball.position.z = -5.6 + Math.cos(elapsed * 0.5) * 0.6;
+  // Testing zone live bots, ball & patrolling drone
+  if (testingAnim.update) {
+    testingAnim.update(dt, elapsed);
   }
-  // Mascot head turn
-  const headObj = scene.getObjectByName('mascotHead');
-  if (headObj) {
-    headObj.rotation.y = Math.sin(elapsed * 0.8) * 0.5;
+  // Mascot head turn (cached lookup — avoids full scene traversal every frame)
+  if (!mascotHeadObj) mascotHeadObj = scene.getObjectByName('mascotHead');
+  if (mascotHeadObj) {
+    mascotHeadObj.rotation.y = Math.sin(elapsed * 0.8) * 0.5;
   }
 
   // ── State machine ──
@@ -293,7 +440,14 @@ renderer.setAnimationLoop(() => {
       break;
 
     case 'free':
-      controls.update(dt);
+      if (vrControls.isPresenting()) {
+        if (remoteTargetPose) {
+          vrControls.setRigPositionSmooth(remoteTargetPose.x, remoteTargetPose.z, 0.22);
+        }
+        vrControls.update(dt, elapsed);
+      } else {
+        controls.update(dt);
+      }
 
       if (infoPanel.isOpen()) {
         // While hotspot popup is active, keep other popups suppressed
@@ -321,16 +475,16 @@ renderer.setAnimationLoop(() => {
 
         // Check interactive door proximity for prompt (only when no info popup is open)
         const door = getInteractiveDoor();
-        const promptEl = $('#action-prompt');
-        if (door && promptEl) {
+        let doorNear = false;
+        if (door && actionPromptEl) {
           const dDoor = camera.position.distanceTo(door.position);
           if (dDoor < 4.0) {
-            promptEl.classList.remove('hidden');
+            doorNear = true;
+            actionPromptEl.classList.remove('hidden');
             door.updatePromptUI();
-          } else {
-            promptEl.classList.add('hidden');
           }
         }
+        interactions.update(doorNear);
       }
       // Update minimap
       minimap.update();

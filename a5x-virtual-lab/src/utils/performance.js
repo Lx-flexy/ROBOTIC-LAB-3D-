@@ -2,8 +2,9 @@
  * utils/performance.js — Adaptive quality: detect low-end devices, cap pixel ratio, etc.
  */
 export function detectQuality() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || 'ontouchstart' in window;
+  const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+  const dpr = isQuest ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+  const isMobile = /Android|iPhone|iPad|iPod|OculusBrowser|Quest/i.test(navigator.userAgent) || 'ontouchstart' in window;
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
   let gpuTier = 'high';

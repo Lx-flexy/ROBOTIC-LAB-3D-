@@ -1648,10 +1648,15 @@ export function createRoboticsLabMural(scene) {
 
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(13, 2.0),
-    new THREE.MeshBasicMaterial({ map: tex })
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
   );
   // High on wall — bottom edge at y ≈ 3.95, well above TV top (≈3.8) and workbench items
-  mesh.position.set(19.76, 4.95, -8);
+  mesh.position.set(19.755, 4.95, -8);
   mesh.rotation.y = -Math.PI / 2;
   scene.add(mesh);
 }
@@ -2012,6 +2017,9 @@ export function createRightWallSideMural(scene) {
     metalness: 0.0,
     transparent: true,
     alphaTest: 0.5,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
 
   // Physical plane covering from z = -1.5 to z = +6.7 (8.2m wide, 5.8m tall)
@@ -2019,7 +2027,7 @@ export function createRightWallSideMural(scene) {
     new THREE.PlaneGeometry(8.2, 5.8),
     mat
   );
-  mesh.position.set(19.76, 3.0, 2.6);
+  mesh.position.set(19.755, 3.0, 2.6);
   mesh.rotation.y = -Math.PI / 2;
   scene.add(mesh);
 }

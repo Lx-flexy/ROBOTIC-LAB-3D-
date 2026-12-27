@@ -28,9 +28,24 @@ export function createMinimap(camera) {
   const mapX = (wx) => 4 + ((wx - minX) / (maxX - minX)) * (W - 8);
   const mapZ = (wz) => 4 + ((maxZ - wz) / (maxZ - minZ)) * (H - 8);
 
+  let lastX = NaN, lastZ = NaN, lastYaw = NaN;
+
   return {
     update() {
       if (!visible) return;
+      const cxCam = camera.position.x;
+      const czCam = camera.position.z;
+      const cyaw = camera.rotation.y;
+      if (
+        Math.abs(cxCam - lastX) < 0.02 &&
+        Math.abs(czCam - lastZ) < 0.02 &&
+        Math.abs(cyaw - lastYaw) < 0.01
+      ) {
+        return;
+      }
+      lastX = cxCam;
+      lastZ = czCam;
+      lastYaw = cyaw;
       ctx.clearRect(0, 0, W, H);
 
       // Floor background
@@ -79,8 +94,8 @@ export function createMinimap(camera) {
         const y1 = mapZ(zMax), y2 = mapZ(zMin);
         ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
       };
-      drawBox(-9, -4, -5, 9);
-      drawBox(4, 9, -5, 9);
+      drawBox(-8.04, -4.96, -3.28, 7.28);
+      drawBox(4.96, 8.04, -3.28, 7.28);
       // AR / VR Lab student desk blocks
       drawBox(22.0, 25.8, 5.4, 9.4);
       drawBox(27.8, 31.6, 5.4, 9.4);

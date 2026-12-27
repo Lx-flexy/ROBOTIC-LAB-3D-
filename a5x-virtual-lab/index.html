@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#14284b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <title>SRI Public School | Virtual Robotics & Innovation Lab</title>
   <link rel="stylesheet" href="/src/styles.css">
 </head>
@@ -23,6 +25,12 @@
         <div class="loader-bar-fill"></div>
       </div>
       <p class="loader-text">Loading 0%</p>
+      <div id="loader-actions" class="loader-actions hidden">
+        <button id="loaderPcBtn" class="btn-primary">🖥️ Enter Lab (PC)</button>
+        <button id="loaderVrStandaloneBtn" class="btn-vr">🥽 Enter VR (Standalone)</button>
+        <button id="loaderVrRemoteBtn" class="btn-vr">📡 Enter VR (Remote Guided)</button>
+        <a href="/remote" class="btn-ghost btn-link">📱 Control a Headset</a>
+      </div>
     </div>
   </div>
 
@@ -36,16 +44,21 @@
           <span>Enter Lab</span>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
+        <button id="vrStandaloneBtn" class="btn-vr" title="Standalone VR on Meta Quest">🥽 Enter VR (Standalone)</button>
+        <button id="vrRemoteBtn" class="btn-vr" title="Remote Guided VR on Meta Quest">📡 Enter VR (Remote Guided)</button>
+        <a href="/remote" class="btn-ghost btn-link">📱 Control a Headset</a>
         <button id="skipBtn" class="btn-ghost">Skip intro ▸▸</button>
       </div>
       <small class="intro-hint">
-        Desktop: WASD / arrows + mouse &nbsp;|&nbsp; Mobile: joystick + drag
+        Desktop: WASD + mouse &nbsp;|&nbsp; Mobile: joystick + drag &nbsp;|&nbsp; Meta Quest: Left stick walk, Right stick turn, Trigger teleport/door
       </small>
     </div>
   </div>
 
   <!-- ═══ HUD (visible during free exploration) ═══ -->
   <div id="hud" class="hidden">
+    <!-- Remote Guided 4-digit pairing code badge -->
+    <div id="remote-code-badge" class="hidden"></div>
     <!-- Crosshair -->
     <div id="crosshair"></div>
 
@@ -81,6 +94,8 @@
 
     <!-- Sound toggle -->
     <button id="sound-toggle" class="sound-toggle-btn" title="Toggle ambient sound">🔇</button>
+    <!-- Meta Quest VR toggle -->
+    <button id="vr-toggle" class="vr-toggle-btn" title="Enter VR (Meta Quest)">🥽 VR</button>
   </div>
 
   <!-- ═══ MOBILE JOYSTICK ═══ -->

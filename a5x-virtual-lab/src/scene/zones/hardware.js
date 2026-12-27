@@ -30,6 +30,8 @@ import { box, cyl } from '../../utils/geometry.js';
 import { M, Bm, C, canvasTex } from '../../utils/materials.js';
 import { createChair } from '../props/furniture.js';
 import { createDrone, createCar, createRoboticArm } from '../props/equipment.js';
+import { loadGLB, freezeStaticModel } from '../../utils/modelLoader.js';
+import { registerPickable } from '../../controls/Interactions.js';
 
 export function buildHardwareZone(scene) {
   const anim = { spin: [] };
@@ -40,22 +42,78 @@ export function buildHardwareZone(scene) {
   // 1. HIGH-RES WALL MURAL (4096x2048, Authentic Painted Wall)
   createHardwareWallMural(scene, HW_X, HW_R);
 
-  // 2. GROUP 1: TOOL PEGBOARD & WORKBENCH SECTION (z = 7.60 to 8.70)
-  createToolStation(scene, HW_X, HW_R);
+  // 2. RIGHT WALL: ELECTRONICS WORKBENCH (full size, L-shape corner arm along X = 19.36)
+  loadGLB('/3d-assets/electronics_workbench.glb')
+    .then((wb) => {
+      wb.rotation.y = HW_R;
+      wb.position.set(HW_X - 0.42, 0.05, 11.40 + 0.2535);
+      scene.add(wb);
+      wb.traverse((obj) => {
+        if (obj.isMesh && /^(iron_|multimeter_)/i.test(obj.name)) {
+          registerPickable(obj, obj.name.startsWith('iron') ? 'Soldering Iron' : 'Multimeter');
+        }
+      });
+      freezeStaticModel(wb);
+    })
+    .catch((err) => console.error('[Hardware] Failed to load electronics_workbench.glb:', err));
 
-  // 3. GROUP 2: MAIN PROTOTYPING WORKBENCH & 12-BIN RACK (z = 9.20 to 12.50)
-  createMainWorkbenchAndRack(scene, HW_X, HW_R, anim);
+  // 3. FRONT WALL: TOOL WORKBENCH WITH PEGBOARD (full size, L-shape corner arm along Z = 14.30)
+  loadGLB('/3d-assets/tool_workbench.glb')
+    .then((wb) => {
+      wb.rotation.y = Math.PI;
+      wb.position.set(17.0, 0.05, 14.30);
+      scene.add(wb);
+      wb.updateMatrixWorld(true);
 
-  // 4. TABLETOP WORKSTATIONS: SOLDERING (Left) & ASSEMBLY (Right)
-  createTabletopWorkstations(scene, HW_X, HW_R);
+      // Cluster multi-mesh pegboard tools into whole-tool groups so each pickup grabs the full tool
+      const toolMeshes = [];
+      wb.traverse((obj) => {
+        if (obj.isMesh && /^(tool_|rotary_tool_|multimeter_|tape_measure_|caliper_|blade_|part_[3-5]|lcd_|disc_[1-4]|label_)/i.test(obj.name)) {
+          obj.geometry.computeBoundingBox();
+          const c = new THREE.Vector3();
+          obj.geometry.boundingBox.getCenter(c);
+          toolMeshes.push({ mesh: obj, center: c });
+        }
+      });
 
-  // 5. TWO ERGONOMIC CHAIRS (Mesh back, vibrant orange seat)
+      const used = new Set();
+      for (let i = 0; i < toolMeshes.length; i++) {
+        if (used.has(i)) continue;
+        used.add(i);
+        const cluster = [toolMeshes[i]];
+        // Flood-fill nearby sub-parts belonging to the same tool
+        for (let k = 0; k < cluster.length; k++) {
+          for (let j = 0; j < toolMeshes.length; j++) {
+            if (used.has(j)) continue;
+            if (cluster[k].center.distanceTo(toolMeshes[j].center) < 0.22) {
+              used.add(j);
+              cluster.push(toolMeshes[j]);
+            }
+          }
+        }
+        const toolGroup = new THREE.Group();
+        const parent = cluster[0].mesh.parent;
+        parent.add(toolGroup);
+        let label = 'Workshop Tool';
+        cluster.forEach(({ mesh }) => {
+          toolGroup.add(mesh);
+          if (mesh.name.startsWith('multimeter')) label = 'Multimeter';
+          else if (mesh.name.startsWith('rotary')) label = 'Rotary Tool';
+          else if (mesh.name.startsWith('tape')) label = 'Tape Measure';
+          else if (mesh.name.startsWith('caliper')) label = 'Caliper';
+          else if (mesh.name.startsWith('blade')) label = 'Hacksaw';
+        });
+        registerPickable(toolGroup, label);
+      }
+
+      freezeStaticModel(wb);
+    })
+    .catch((err) => console.error('[Hardware] Failed to load tool_workbench.glb:', err));
+
+  // 4. TWO ERGONOMIC CHAIRS (Pitch black, facing electronics workbench)
   createChairs(scene, HW_X);
 
-  // 6. UNDER-TABLE STORAGE BINS (Safely inside footprint with contact shadows)
-  createUnderTableBins(scene, HW_X);
-
-  // 7. GROUP 3: FLOOR-STANDING INSTRUMENT RACK (z = 13.00 to 14.30)
+  // 5. FLOOR-STANDING INSTRUMENT RACK (Moved to z = 7.80 so L-shape corner stays clear)
   createFloorInstrumentRack(scene, HW_X, HW_R);
 
   // 8. WARM FILL ILLUMINATION
@@ -915,11 +973,11 @@ function createTabletopWorkstations(parent, HW_X, HW_R) {
 // 5. TWO ERGONOMIC CHAIRS (Mesh back, vibrant orange seat cushion)
 // ─────────────────────────────────────────────────────────────────────────────
 function createChairs(parent, HW_X) {
-  // Chair 1: In front of Workstation 1 (Soldering Area) at z = 10.0
-  createChair(parent, HW_X - 1.25, 10.0, Math.PI / 2, { orangeSeat: true });
+  // Chair 1: In front of Electronics Workbench (Left) at z = 10.4
+  createChair(parent, HW_X - 1.15, 10.4, -Math.PI / 2, { orangeSeat: true });
 
-  // Chair 2: In front of Workstation 2 (Assembly Area) at z = 11.7
-  createChair(parent, HW_X - 1.25, 11.7, Math.PI / 2, { orangeSeat: true });
+  // Chair 2: In front of Electronics Workbench (Right) at z = 12.3
+  createChair(parent, HW_X - 1.15, 12.3, -Math.PI / 2, { orangeSeat: true });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -955,7 +1013,7 @@ function createUnderTableBins(parent, HW_X) {
 function createFloorInstrumentRack(parent, HW_X, HW_R) {
   const g = new THREE.Group();
 
-  const rZ = 13.65;
+  const rZ = 7.80;
   const rX = HW_X - 0.36;
   const rW = 1.30; // Width along Z
   const rD = 0.58; // Depth along X

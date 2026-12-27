@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#14284b">
+  <title>A5X VR Remote Controller</title>
+  <link rel="stylesheet" href="/src/remote/remote.css">
+</head>
+<body>
+  <header class="rm-header">
+    <div class="rm-brand">
+      <span class="rm-logo">A5X</span>
+      <span>VR Remote Guide</span>
+    </div>
+    <div class="rm-status-wrap">
+      <span id="rm-status" class="rm-status disconnected">Disconnected</span>
+      <button id="rm-disconnect" class="rm-btn-danger hidden">Disconnect</button>
+    </div>
+  </header>
+
+  <!-- Pairing Screen -->
+  <main id="rm-pair-view" class="rm-pair">
+    <div class="rm-card">
+      <h1>Control a VR Headset</h1>
+      <p>Enter the 4-digit code shown inside the Meta Quest headset or on the host screen.</p>
+      <form id="rm-pair-form" class="rm-pair-form">
+        <input id="rm-code-input" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="1234" autocomplete="off" required />
+        <button type="submit" id="rm-connect-btn" class="rm-btn-primary">Connect</button>
+      </form>
+      <p id="rm-pair-error" class="rm-error hidden"></p>
+      <a href="/" class="rm-back-link">← Back to 3D Lab</a>
+    </div>
+  </main>
+
+  <!-- Active Controller Dashboard -->
+  <main id="rm-control-view" class="rm-grid hidden">
+    <!-- Left / Top: Live Top-Down Map -->
+    <section class="rm-card rm-map-section">
+      <div class="rm-section-head">
+        <h2>Live Lab Map</h2>
+        <div class="rm-map-mode">
+          <button id="rm-tap-mark" class="rm-chip active">📍 Tap = Pointer</button>
+          <button id="rm-tap-tp" class="rm-chip">⚡ Tap = Teleport</button>
+          <button id="rm-clear-marker" class="rm-chip">Clear Marker</button>
+        </div>
+      </div>
+      <canvas id="rm-map" width="540" height="360"></canvas>
+      <p class="rm-hint">Tap anywhere on the map to place a glowing pointer marker in VR (or switch to Tap = Teleport).</p>
+    </section>
+
+    <!-- Right: Tour Stops, Movement & Toggles -->
+    <section class="rm-card rm-controls-section">
+      <div class="rm-section-head">
+        <h2>Guided Tour Stops</h2>
+        <div class="rm-nav-btns">
+          <button id="rm-prev-stop" class="rm-btn-sec">◀ Back</button>
+          <button id="rm-next-stop" class="rm-btn-primary">Next ▶</button>
+        </div>
+      </div>
+      <div id="rm-stops" class="rm-stops-grid"></div>
+
+      <div class="rm-toggles">
+        <button id="rm-info-toggle" class="rm-toggle on">ℹ️ Info Panel: ON</button>
+        <button id="rm-audio-toggle" class="rm-toggle on">🔊 Narration: ON</button>
+        <button id="rm-smooth-toggle" class="rm-toggle">🚶 Smooth Walk: OFF</button>
+        <button id="rm-door-toggle" class="rm-toggle">🚪 Toggle AR/VR Door</button>
+      </div>
+
+      <div class="rm-move-area">
+        <div class="rm-stick-wrap">
+          <div id="rm-stick" class="rm-stick">
+            <div id="rm-knob" class="rm-knob"></div>
+          </div>
+          <small>Touch Joystick (or WASD / Arrow keys on laptop)</small>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/src/remote/remote.js"></script>
+</body>
+</html>

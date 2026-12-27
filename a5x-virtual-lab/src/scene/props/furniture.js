@@ -4,21 +4,30 @@
 import * as THREE from 'three';
 import { box, cyl, put } from '../../utils/geometry.js';
 import { M, Bm, C, canvasTex } from '../../utils/materials.js';
+import { loadGLB, loadPitchBlackChair, freezeStaticModel } from '../../utils/modelLoader.js';
+import { registerChair } from '../../controls/Interactions.js';
 
-/** Long table with wood top, black metal legs */
+/** Long study/side table (GLB) */
 export function createTable(parent, w, d, x, z, h = 0.8) {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
-  // Tabletop
-  box(g, w, 0.08, d, M(C.wood), 0, h, 0);
-  // Legs
-  const lx = w / 2 - 0.12, lz = d / 2 - 0.12;
-  [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]].forEach(([a, b]) =>
-    box(g, 0.08, h, 0.08, M(C.black), a, h / 2, b));
-  // Cross bars
-  box(g, w - 0.3, 0.04, 0.04, M(C.black), 0, 0.15, -lz);
-  box(g, w - 0.3, 0.04, 0.04, M(C.black), 0, 0.15, lz);
+  g.position.set(x, 0.05, z);
   parent.add(g);
+
+  loadGLB('/3d-assets/study_table.glb')
+    .then((tableModel) => {
+      // study_table.glb natural size: 3.6m (X) x 0.7805m (Y) x 1.2m (Z)
+      tableModel.scale.set(
+        w / 3.6,
+        Math.max(0.5, (h - 0.05) / 0.7805),
+        d / 1.2
+      );
+      g.add(tableModel);
+      freezeStaticModel(g);
+    })
+    .catch((err) => {
+      console.error('[Furniture] Failed to load study_table.glb:', err);
+    });
+
   return g;
 }
 
@@ -91,83 +100,29 @@ function createTubeLeg(parent, x1, y1, z1, x2, y2, z2, radius, mat) {
   return mesh;
 }
 
-/** Realistic 4-legged ergonomic training/conference chair (matching Reference 2 & 4) */
-export function createChair(parent, x, z, ry = 0, opts = {}) {
+/** Realistic pitch-black ergonomic office chair (GLB) */
+export function createChair(parent, x, z, ry = 0, _opts = {}) {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.position.set(x, 0.05, z);
   g.rotation.y = ry;
-
-  const { backTex, seatTex } = getChairTextures();
-  const frameMat = M(0x1a1a1e, { roughness: 0.4, metalness: 0.6 }); // Black satin steel tubing
-  const shellMat = M(0x141416, { roughness: 0.5 }); // Matte black molded plastic
-
-  // 1. Under-seat Tubular Steel Frame
-  const fY = 0.43; // frame height
-  box(g, 0.38, 0.02, 0.02, frameMat, 0, fY, -0.17); // Front crossbar
-  box(g, 0.38, 0.02, 0.02, frameMat, 0, fY, 0.17);  // Rear crossbar
-  box(g, 0.02, 0.02, 0.34, frameMat, -0.19, fY, 0); // Left side rail
-  box(g, 0.02, 0.02, 0.34, frameMat, 0.19, fY, 0);  // Right side rail
-
-  // 2. Four Splayed Tubular Steel Legs (angled outwards for realism and stability)
-  const legR = 0.012; // leg tube radius (~24mm diameter)
-  // Front-left leg (splays forward and left)
-  createTubeLeg(g, -0.18, fY, -0.16, -0.23, 0.0, -0.22, legR, frameMat);
-  // Front-right leg (splays forward and right)
-  createTubeLeg(g, 0.18, fY, -0.16, 0.23, 0.0, -0.22, legR, frameMat);
-  // Rear-left leg (splays backward and left)
-  createTubeLeg(g, -0.18, fY, 0.16, -0.24, 0.0, 0.24, legR, frameMat);
-  // Rear-right leg (splays backward and right)
-  createTubeLeg(g, 0.18, fY, 0.16, 0.24, 0.0, 0.24, legR, frameMat);
-
-  // 3. Ergonomic Molded Seat Shell (y = 0.46m)
-  // Base shell
-  box(g, 0.48, 0.03, 0.46, shellMat, 0, 0.455, -0.01);
-  // Waterfall curved front edge
-  const wf = cyl(g, 0.022, 0.022, 0.48, shellMat, 0, 0.45, -0.23, 12);
-  wf.rotation.z = Math.PI / 2;
-
-  // Textured contoured seat cushion (orange seat option or dark textured)
-  const cushionMat = opts.orangeSeat
-    ? M(0xff7a00, { roughness: 0.55 })
-    : new THREE.MeshStandardMaterial({ map: seatTex, roughness: 0.6 });
-  const cushion = new THREE.Mesh(
-    new THREE.BoxGeometry(0.43, 0.022, 0.40),
-    cushionMat
-  );
-  cushion.position.set(0, 0.472, -0.01);
-  g.add(cushion);
-
-  // 4. Backrest Support Steel Tubes (extending up from rear frame)
-  createTubeLeg(g, -0.15, fY, 0.16, -0.15, 0.70, 0.21, 0.010, frameMat);
-  createTubeLeg(g, 0.15, fY, 0.16, 0.15, 0.70, 0.21, 0.010, frameMat);
-
-  // 5. Ergonomic Curved Backrest (recline angle ~8 degrees backward)
-  const backGroup = new THREE.Group();
-  backGroup.position.set(0, 0.67, 0.20);
-  backGroup.rotation.x = 0.14; // gentle recline
-
-  // Center backrest panel with breathable perforation texture
-  const backPanel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.36, 0.018),
-    new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.5 })
-  );
-  backGroup.add(backPanel);
-
-  // Left & right gentle curved wings (wrap-around ergonomic contour)
-  const leftWing = box(backGroup, 0.07, 0.36, 0.016, shellMat, -0.18, 0, -0.012);
-  leftWing.rotation.y = 0.22;
-  const rightWing = box(backGroup, 0.07, 0.36, 0.016, shellMat, 0.18, 0, -0.012);
-  rightWing.rotation.y = -0.22;
-
-  // Top rounded border / grip handle
-  const topBar = cyl(backGroup, 0.012, 0.012, 0.44, frameMat, 0, 0.185, 0, 10);
-  topBar.rotation.z = Math.PI / 2;
-
-  g.add(backGroup);
-
   parent.add(g);
+
+  loadPitchBlackChair()
+    .then((chairModel) => {
+      // office_chair.glb faces +Z; rotate 180deg to match createChair's -Z forward convention
+      chairModel.rotation.y = Math.PI;
+      g.add(chairModel);
+      registerChair(g, -1);
+      freezeStaticModel(g);
+    })
+    .catch((err) => {
+      console.error('[Furniture] Failed to load office_chair.glb:', err);
+    });
+
   return g;
 }
+
+/* Legacy procedural chair helper kept unused below? No — removed to keep bundle clean. */
 
 /** Potted plant */
 export function createPlant(parent, x, y, z, scale = 1) {
@@ -217,24 +172,25 @@ export function createMonitor(parent, x, y, z, screenTex, ry = 0) {
   return g;
 }
 
-/** Storage rack with shelves and bins */
-export function createRack(parent, x, z, ry = 0, w = 2.6) {
+/** Storage rack / metal-wood shelf (GLB) */
+export function createRack(parent, x, z, ry = 0, w = 2.6, h = 2.2, d = 0.52) {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  const floorY = z > 15 ? 0 : 0.05;
+  g.position.set(x, floorY, z);
   g.rotation.y = ry;
-  // Uprights
-  [-1, 1].forEach(s => box(g, 0.06, 2.4, 0.6, M(C.black), s * w / 2, 1.2, 0));
-  // Shelves + bins
-  [0.4, 1.2, 2.0].forEach(y => {
-    box(g, w, 0.05, 0.6, M(C.orange), 0, y, 0);
-    const binCount = Math.floor(w / 0.65);
-    for (let i = 0; i < binCount; i++) {
-      const binColor = i % 2 ? C.navy : 0xbfd8ee;
-      box(g, w / (binCount + 0.5), 0.28, 0.45, M(binColor, { transparent: true, opacity: 0.85 }),
-        -w / 2 + 0.35 + i * (w / (binCount + 0.2)), y + 0.18, 0);
-    }
-  });
   parent.add(g);
+
+  loadGLB('/3d-assets/metal_wood_shelf_textured.glb')
+    .then((shelfModel) => {
+      // metal_wood_shelf_textured.glb natural size: 2.0m (X) x 2.0m (Y) x 0.45m (Z)
+      shelfModel.scale.set(w / 2.0, h / 2.0, d / 0.45);
+      g.add(shelfModel);
+      freezeStaticModel(g);
+    })
+    .catch((err) => {
+      console.error('[Furniture] Failed to load metal_wood_shelf_textured.glb:', err);
+    });
+
   return g;
 }
 

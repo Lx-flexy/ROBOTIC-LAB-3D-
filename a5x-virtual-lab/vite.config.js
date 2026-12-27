@@ -7,10 +7,15 @@ export default defineConfig({
     assetsInlineLimit: 4096,
     chunkSizeWarningLimit: 650,
     rollupOptions: {
+      input: {
+        main: 'index.html',
+        remote: 'remote.html',
+      },
       output: {
         manualChunks: {
           three: ['three'],
           gsap: ['gsap'],
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/database'],
         },
       },
     },

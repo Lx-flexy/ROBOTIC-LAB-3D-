@@ -19,6 +19,8 @@ import * as THREE from 'three';
 import { box, cyl } from '../../utils/geometry.js';
 import { M, Bm, C, canvasTex } from '../../utils/materials.js';
 import { getBakedFloorTexture } from '../props/floor.js';
+import { loadGLB, loadPitchBlackChair, freezeStaticModel, applyWallTextureFromGLB, applyFloorTextureFromGLB } from '../../utils/modelLoader.js';
+import { registerChair, registerPickable } from '../../controls/Interactions.js';
 
 export const ARVR_CONFIG = {
   id: 'arvr',
@@ -45,6 +47,9 @@ export function buildArVrLab(scene) {
   const wallThick = 0.25;
 
   const wallMat = M(C.cream, { roughness: 0.88 });
+  applyWallTextureFromGLB(wallMat, '/3d-assets/wall_paint_preview.glb', 4, 1.5).catch((err) => {
+    console.error('[AR/VR Lab] Failed to apply wall paint texture:', err);
+  });
   const navyMat = M(C.navy, { roughness: 0.55 });
   const orangeMat = M(C.orange, { roughness: 0.5 });
   const woodMat = M(0xd4a373, { roughness: 0.55 });
@@ -62,7 +67,10 @@ export function buildArVrLab(scene) {
       color: 0xffffff,
       roughness: 0.35,
       metalness: 0.0,
-      envMapIntensity: 0.0,
+      envMapIntensity: 0.15,
+    });
+    applyFloorTextureFromGLB(floorMat, '/3d-assets/tile_polished_grey.glb', 7, 7).catch((err) => {
+      console.error('[AR/VR Lab] Failed to apply tile_polished_grey.glb:', err);
     });
     const slab = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.1, roomL), floorMat);
     slab.position.set(centerX, floorY - 0.05, centerZ);
@@ -600,115 +608,17 @@ function buildMainDisplayWall(parent, cx, zMin, floorY, roomW, roomH) {
   muralMesh.position.set(0, roomH / 2, 0.01);
   g.add(muralMesh);
 
-  // 2. Center Wall-Mounted 75" Smart TV Display (3.00m x 1.68m, 16:9)
+  // 2. Center Wall-Mounted Smart Interactive Display (smart_interactive_display_black.glb, 3.00m x 1.68m)
   const tvW = 3.00, tvH = 1.68;
-  const tvY = 1.62; // TV center: bottom at 0.78m, top at 2.46m; soundbar at 2.50m (>= 0.30m gap below tagline!)
-
-  // Soft drop shadow behind TV on wall
-  const tvShadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false });
-  const tvShadow = new THREE.Mesh(new THREE.PlaneGeometry(tvW + 0.16, tvH + 0.16), tvShadowMat);
-  tvShadow.position.set(0, tvY - 0.02, 0.015);
-  g.add(tvShadow);
-
-  const tvScreenTex = canvasTex(1024, 576, (ctx) => {
-    // Deep blue-purple tech gradient
-    const grad = ctx.createLinearGradient(0, 0, 1024, 576);
-    grad.addColorStop(0, '#081226');
-    grad.addColorStop(0.5, '#162854');
-    grad.addColorStop(1, '#204278');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1024, 576);
-
-    // Orange dynamic curve at bottom-left corner
-    ctx.fillStyle = '#ff7a00';
-    ctx.beginPath();
-    ctx.moveTo(0, 420);
-    ctx.bezierCurveTo(180, 410, 260, 520, 360, 576);
-    ctx.lineTo(0, 576);
-    ctx.closePath();
-    ctx.fill();
-
-    // Digital clock top right with margin
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
-    ctx.font = "600 24px 'Segoe UI', system-ui, sans-serif";
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillText('10:24', 960, 36);
-
-    // Larger Top SRI Logo Emblem
-    drawSriLotusEmblem(ctx, 512, 75, 30);
-
-    // Title text with clear vertical gap
-    ctx.fillStyle = '#ffffff';
-    ctx.font = "italic 700 38px 'Segoe UI', system-ui, sans-serif";
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('AR / VR Lab', 512, 175);
-
-    // 4 App Tiles (approx 20% to 22% of screen width with equal gaps, large bold icons & labels)
-    const cards = [
-      { icon: 'headset', name: 'VR Suite' },
-      { icon: 'ar', name: 'AR Scan' },
-      { icon: 'circle360', name: '360° Lab' },
-      { icon: 'cube3d', name: '3D Spatial' },
-    ];
-    const tileW = 205;
-    const tileH = 145;
-    const tileY = 260;
-    const tileGap = 40;
-    const startX = 40;
-
-    cards.forEach((c, i) => {
-      const bx = startX + i * (tileW + tileGap);
-      const cx = bx + tileW / 2;
-
-      // White rounded background card
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.beginPath();
-      if (ctx.roundRect) {
-        ctx.roundRect(bx, tileY, tileW, tileH, 14);
-      } else {
-        ctx.rect(bx, tileY, tileW, tileH);
-      }
-      ctx.fill();
-
-      // Card Icon (Large, bold, crisp)
-      drawPanelVectorIcon(ctx, cx, tileY + 54, c.icon, 1.25);
-
-      // Card Label underneath with clear gap
-      ctx.fillStyle = '#14284b';
-      ctx.font = "bold 17px 'Segoe UI', system-ui, sans-serif";
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(c.name, cx, tileY + 112);
-    });
-
-    // Pagination dots at bottom
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    for (let d = 0; d < 5; d++) {
-      ctx.beginPath();
-      ctx.arc(472 + d * 20, 520, d === 0 ? 5 : 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
-
-  const tvScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(tvW, tvH),
-    new THREE.MeshStandardMaterial({
-      map: tvScreenTex,
-      roughness: 0.18,
-      metalness: 0.05,
-      emissive: 0x142850,
-      emissiveIntensity: 0.40,
+  const tvY = 1.62;
+  loadGLB('/3d-assets/smart_interactive_display_black.glb')
+    .then((display) => {
+      display.scale.set(tvW / 1.736, tvH / 1.075, 1.0);
+      display.position.set(0, tvY - tvH / 2, 0.02);
+      g.add(display);
+      freezeStaticModel(display);
     })
-  );
-  tvScreen.position.set(0, tvY, 0.055);
-  g.add(tvScreen);
-
-  // Black metallic TV frame / bezel
-  box(g, tvW + 0.04, tvH + 0.04, 0.035, M(0x141416, { roughness: 0.35, metalness: 0.7 }), 0, tvY, 0.03);
-  // Slim top webcam/soundbar bar
-  box(g, 0.36, 0.035, 0.04, M(0x1a1a1e, { roughness: 0.4 }), 0, tvY + tvH / 2 + 0.02, 0.05);
+    .catch((err) => console.error('[AR/VR Lab] Failed to load smart_interactive_display_black.glb:', err));
 
   // 3. Navy Lowline Credenza / Cabinet below TV (8.4m wide x 0.62m high x 0.50m deep)
   const credW = 8.40, credH = 0.62, credD = 0.50;
@@ -1187,17 +1097,17 @@ function buildVrEquipmentZone(parent, wallX = 20.20, floorY, zMin, zMax) {
   muralMesh.position.set(0, wallH / 2, 0.01);
   g.add(muralMesh);
 
-  // 2. White Perforated Pegboard Section (4.50m wide x 2.00m tall)
+  // 2. Grey Perforated Pegboard Section (4.50m wide x 2.00m tall)
   const pegW = 4.50, pegH = 2.00;
   const pegY = 1.88; // Bottom at 0.88m, top at 2.88m
   const pegX = 0.25;
 
   const pegTex = canvasTex(1024, 512, (ctx) => {
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#525b68';
     ctx.fillRect(0, 0, 1024, 512);
 
     // Subtle drop shadow under holes
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.35)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.40)';
     for (let r = 16; r < 512; r += 20) {
       for (let c = 16; c < 1024; c += 20) {
         ctx.beginPath();
@@ -1206,7 +1116,7 @@ function buildVrEquipmentZone(parent, wallX = 20.20, floorY, zMin, zMax) {
       }
     }
     // Crisp perforated holes
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = '#111827';
     for (let r = 16; r < 512; r += 20) {
       for (let c = 16; c < 1024; c += 20) {
         ctx.beginPath();
@@ -1422,68 +1332,11 @@ export function buildTeachingZone(parent, cx, floorY) {
   // Two blocks of long study tables: Left Block (cx - 2.85m) and Right Block (cx + 2.85m)
   // Centre aisle between them is ~2.4m - 3.0m wide (well above 1.5m minimum)
   const blockOffsets = [-2.85, 2.85];
-  const rowZ = [5.60, 7.30, 9.00]; // 3 rows per block, 1.70m apart (above 1.0m minimum)
+  const rowZ = [5.15, 7.30, 9.45]; // 3 rows per block, 2.15m apart so opposite chairs never overlap
   const tblW = 2.70, tblD = 0.82, tblH = 0.74;
 
-  const totalTables = blockOffsets.length * rowZ.length; // 6 tables
-  const totalChairs = totalTables * 4; // 24 chairs
-
-  // Shared reusable materials
-  const woodMat = M(0xd8a878, { roughness: 0.4 }); // Blonde honey wood tabletop
-  const blackTrimMat = M(0x111116);
-  const powerInsertMat = M(0x111115, { metalness: 0.8 });
-  const legMat = M(0x18181c, { roughness: 0.45, metalness: 0.7 });
-  const navySeatMat = M(0x14284b, { roughness: 0.65 }); // Deep navy cushion
-  const blackFrameMat = M(0x18181c, { roughness: 0.45, metalness: 0.7 });
-
-  // Geometries for InstancedMesh
-  const tableTopGeom = new THREE.BoxGeometry(tblW, 0.045, tblD);
-  const tableTrimGeom = new THREE.BoxGeometry(tblW + 0.01, 0.01, tblD + 0.01);
-  const powerGeom = new THREE.BoxGeometry(0.35, 0.005, 0.14);
-  const tableLegGeom = new THREE.BoxGeometry(0.045, tblH - 0.045, 0.045);
-  const tableBraceGeom = new THREE.BoxGeometry(0.03, 0.03, tblD - 0.16);
-
-  const seatGeom = new THREE.BoxGeometry(0.44, 0.05, 0.42);
-  const backGeom = new THREE.BoxGeometry(0.42, 0.38, 0.03);
-  const chairLegGeom = new THREE.CylinderGeometry(0.014, 0.012, 0.44, 8);
-
-  // Instanced Meshes for maximum mobile performance
-  const tableTopMesh = new THREE.InstancedMesh(tableTopGeom, woodMat, totalTables);
-  const tableTrimMesh = new THREE.InstancedMesh(tableTrimGeom, blackTrimMat, totalTables);
-  const powerMesh = new THREE.InstancedMesh(powerGeom, powerInsertMat, totalTables);
-  const tableLegMesh = new THREE.InstancedMesh(tableLegGeom, legMat, totalTables * 4);
-  const tableBraceMesh = new THREE.InstancedMesh(tableBraceGeom, legMat, totalTables * 2);
-
-  // Perforated task chair back texture
-  const perforatedDotTex = canvasTex(256, 256, (ctx) => {
-    ctx.fillStyle = '#1c1c22';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#0a0a0e';
-    for (let py = 12; py < 256; py += 16) {
-      for (let px = 12; px < 256; px += 16) {
-        ctx.beginPath();
-        ctx.arc(px, py, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  });
-  perforatedDotTex.anisotropy = 4;
-  const perforatedBackMat = new THREE.MeshStandardMaterial({
-    map: perforatedDotTex,
-    roughness: 0.55,
-    metalness: 0.15,
-  });
-
-  const chairSeatMesh = new THREE.InstancedMesh(seatGeom, navySeatMat, totalChairs);
-  const chairBackMesh = new THREE.InstancedMesh(backGeom, perforatedBackMat, totalChairs);
-  const chairLegMesh = new THREE.InstancedMesh(chairLegGeom, blackFrameMat, totalChairs * 4);
-
-  const dummy = new THREE.Object3D();
-  let tableIdx = 0;
-  let legIdx = 0;
-  let braceIdx = 0;
-  let chairIdx = 0;
-  let chairLegIdx = 0;
+  const tablePlacements = [];
+  const chairPlacements = [];
 
   // Soft contact shadow plane material under tables
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -1496,109 +1349,57 @@ export function buildTeachingZone(parent, cx, floorY) {
 
   blockOffsets.forEach((bx) => {
     rowZ.forEach((rz) => {
-      // 1. Table Top
-      dummy.position.set(bx, tblH - 0.022, rz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      tableTopMesh.setMatrixAt(tableIdx, dummy.matrix);
-
-      // Table Bevel Trim
-      dummy.position.set(bx, tblH - 0.045, rz);
-      dummy.updateMatrix();
-      tableTrimMesh.setMatrixAt(tableIdx, dummy.matrix);
-
-      // Power/Data Module in center of desk
-      dummy.position.set(bx, tblH + 0.003, rz);
-      dummy.updateMatrix();
-      powerMesh.setMatrixAt(tableIdx, dummy.matrix);
-
-      tableIdx++;
-
-      // 4 Table Legs & Side Braces
-      [-tblW / 2 + 0.1, tblW / 2 - 0.1].forEach((lx) => {
-        [-tblD / 2 + 0.08, tblD / 2 - 0.08].forEach((lz) => {
-          dummy.position.set(bx + lx, (tblH - 0.045) / 2, rz + lz);
-          dummy.rotation.set(0, 0, 0);
-          dummy.updateMatrix();
-          tableLegMesh.setMatrixAt(legIdx++, dummy.matrix);
-        });
-        // Side leg brace
-        dummy.position.set(bx + lx, tblH * 0.35, rz);
-        dummy.rotation.set(0, 0, 0);
-        dummy.updateMatrix();
-        tableBraceMesh.setMatrixAt(braceIdx++, dummy.matrix);
-      });
+      tablePlacements.push({ x: bx, z: rz });
 
       // Shadow plane
       const shadow = new THREE.Mesh(shadowGeom, shadowMat);
       shadow.rotation.x = -Math.PI / 2;
-      shadow.position.set(bx, 0.052, rz);
+      shadow.position.set(bx, 0.002, rz);
       g.add(shadow);
 
-      // 4 Ergonomic Task Chairs per table (2 facing North, 2 facing South)
+      // 4 Ergonomic Office Chairs per table (2 facing North, 2 facing South)
       [-tblW * 0.28, tblW * 0.28].forEach((cxPos) => {
         const chairConfigs = [
-          { zOff: tblD / 2 + 0.28, yaw: 0 },
-          { zOff: -tblD / 2 - 0.28, yaw: Math.PI },
+          { zOff: tblD / 2 + 0.22, yaw: Math.PI }, // South of table -> face North (-Z)
+          { zOff: -tblD / 2 - 0.22, yaw: 0 },      // North of table -> face South (+Z)
         ];
         chairConfigs.forEach(({ zOff, yaw }) => {
-          const chX = bx + cxPos;
-          const chZ = rz + zOff;
-
-          // Seat cushion
-          dummy.position.set(chX, 0.44, chZ);
-          dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          chairSeatMesh.setMatrixAt(chairIdx, dummy.matrix);
-
-          // Backrest (offset relative to chair center)
-          const backOffsetZ = yaw === 0 ? -0.20 : 0.20;
-          dummy.position.set(chX, 0.70, chZ + backOffsetZ);
-          dummy.rotation.set(yaw === 0 ? -0.08 : 0.08, yaw, 0);
-          dummy.updateMatrix();
-          chairBackMesh.setMatrixAt(chairIdx, dummy.matrix);
-
-          chairIdx++;
-
-          // 4 Tubular legs per chair
-          const legOffsets = [
-            { lx: -0.18, lz: -0.17 },
-            { lx: 0.18, lz: -0.17 },
-            { lx: -0.18, lz: 0.17 },
-            { lx: 0.18, lz: 0.17 },
-          ];
-          legOffsets.forEach(({ lx, lz }) => {
-            const rx = yaw === 0 ? lx : -lx;
-            const rzLeg = yaw === 0 ? lz : -lz;
-            dummy.position.set(chX + rx, 0.22, chZ + rzLeg);
-            dummy.rotation.set(0, 0, 0);
-            dummy.updateMatrix();
-            chairLegMesh.setMatrixAt(chairLegIdx++, dummy.matrix);
-          });
+          chairPlacements.push({ x: bx + cxPos, z: rz + zOff, yaw });
         });
       });
     });
   });
 
-  tableTopMesh.instanceMatrix.needsUpdate = true;
-  tableTrimMesh.instanceMatrix.needsUpdate = true;
-  powerMesh.instanceMatrix.needsUpdate = true;
-  tableLegMesh.instanceMatrix.needsUpdate = true;
-  tableBraceMesh.instanceMatrix.needsUpdate = true;
-  chairSeatMesh.instanceMatrix.needsUpdate = true;
-  chairBackMesh.instanceMatrix.needsUpdate = true;
-  chairLegMesh.instanceMatrix.needsUpdate = true;
+  // Load study_table.glb once and place all 6 student tables
+  loadGLB('/3d-assets/study_table.glb')
+    .then((baseTable) => {
+      tablePlacements.forEach(({ x, z }) => {
+        const table = baseTable.clone(true);
+        table.scale.set(tblW / 3.6, tblH / 0.7805, tblD / 1.2);
+        table.position.set(x, 0, z);
+        g.add(table);
+        freezeStaticModel(table);
+      });
+    })
+    .catch((err) => {
+      console.error('[AR/VR Lab] Failed to load study_table.glb:', err);
+    });
 
-  g.add(tableTopMesh);
-  g.add(tableTrimMesh);
-  g.add(powerMesh);
-  g.add(tableLegMesh);
-  g.add(tableBraceMesh);
-  g.add(chairSeatMesh);
-  g.add(chairBackMesh);
-  g.add(chairLegMesh);
+  // Load pitch-black office_chair.glb once and place all 24 chairs
+  loadPitchBlackChair()
+    .then((baseChair) => {
+      chairPlacements.forEach(({ x, z, yaw }) => {
+        const chair = baseChair.clone(true);
+        chair.position.set(x, 0, z);
+        chair.rotation.y = yaw;
+        g.add(chair);
+        registerChair(chair, 1);
+        freezeStaticModel(chair);
+      });
+    })
+    .catch((err) => {
+      console.error('[AR/VR Lab] Failed to load office_chair.glb:', err);
+    });
 
   parent.add(g);
   return g;
@@ -1681,79 +1482,62 @@ function createLoungeCoffeeTable(parent, x, floorY, z) {
   return g;
 }
 
-/** Puffy Teardrop / Pear-Shaped Bean Bag with Ergonomic Seat Dip & Wrinkle Folds */
+/** Puffy Bean Bag (bean_bag_3d_model.glb) tinted to lab theme (Navy / Orange) */
 function createPuffyBeanBagMesh(parent, x, z, colHex, yaw, floorY) {
   const g = new THREE.Group();
   g.position.set(x, floorY, z);
   g.rotation.y = yaw;
 
-  // Sculpted parametric teardrop / pear bean bag geometry
-  const widthSegs = 28;
-  const heightSegs = 24;
-  const geom = new THREE.SphereGeometry(0.46, widthSegs, heightSegs);
-  const pos = geom.attributes.position;
-
-  for (let i = 0; i < pos.count; i++) {
-    let px = pos.getX(i);
-    let py = pos.getY(i);
-    let pz = pos.getZ(i);
-
-    // Height ratio v in [0, 1]
-    const v = (py + 0.46) / 0.92;
-    const angle = Math.atan2(px, pz);
-
-    // 1. Asymmetric teardrop / pear shaping:
-    // Backrest (pz < 0): expands upward and backward
-    // Front cushion (pz > 0): squashes down into an ergonomic lap
-    const backFactor = Math.max(0, -pz / 0.46);
-    const frontFactor = Math.max(0, pz / 0.46);
-
-    // Back rises up to ~0.66m; center-front dips down into deep seating bowl
-    py += backFactor * 0.22 * Math.sin(v * Math.PI);
-    py -= (1 - Math.abs(angle / Math.PI)) * 0.11 * Math.sin(v * Math.PI) * (1 - v);
-
-    // Pear shape bulge: wider at base, tapering towards head
-    const bulge = 1.0 + (1 - v) * 0.24 - v * 0.16;
-    px *= bulge;
-    pz *= bulge * (1.0 + backFactor * 0.14);
-
-    // Flatten bottom against floor
-    if (py < -0.36) {
-      py = -0.36 + (py + 0.36) * 0.12;
-    }
-
-    // 2. Subtle organic crease ripples along side seams
-    const fold = Math.sin(angle * 4 + v * 6) * 0.016 * Math.sin(v * Math.PI);
-    px += Math.cos(angle) * fold;
-    pz += Math.sin(angle) * fold;
-
-    pos.setXYZ(i, px, py + 0.36, pz);
-  }
-
-  geom.computeVertexNormals();
-
-  const mat = new THREE.MeshStandardMaterial({
-    color: colHex,
-    roughness: 0.88,
-    metalness: 0.04,
-  });
-
-  const mesh = new THREE.Mesh(geom, mat);
-  g.add(mesh);
-
-  // Soft contact shadow plane beneath bean bag
+  // Soft circular contact shadow beneath bean bag
   const shadowMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.18,
     depthWrite: false,
   });
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), shadowMat);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 20), shadowMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.set(0, 0.003, 0);
   g.add(shadow);
 
   parent.add(g);
+
+  loadGLB('/3d-assets/bean_bag_3d_model.glb')
+    .then((bag) => {
+      // Tint fabric to theme color while preserving normal/roughness fabric detail
+      bag.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          const orig = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          const themedMat = orig.clone();
+          themedMat.map = null;
+          themedMat.color.setHex(colHex);
+          themedMat.roughness = 0.85;
+          themedMat.metalness = 0.05;
+          themedMat.needsUpdate = true;
+          obj.material = themedMat;
+        }
+      });
+
+      // Normalize footprint (~0.95m) and rest bottom flush on turf (y = 0 in g)
+      const rawBox = new THREE.Box3().setFromObject(bag);
+      const rawSize = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+      const horizMax = Math.max(rawSize.x, rawSize.z) || 1;
+      const s = 0.95 / horizMax;
+      bag.scale.setScalar(s);
+
+      const scaledBox = new THREE.Box3().setFromObject(bag);
+      const center = new THREE.Vector3();
+      scaledBox.getCenter(center);
+      bag.position.set(-center.x, -scaledBox.min.y, -center.z);
+
+      g.add(bag);
+      freezeStaticModel(g);
+    })
+    .catch((err) => {
+      console.error('[AR/VR Lab] Failed to load bean_bag_3d_model.glb:', err);
+    });
+
   return g;
 }
 
@@ -2194,22 +1978,21 @@ function getArVrFloorTexture() {
   return tex;
 }
 
-/** Low-Poly White VR Headset */
+/** VR Headset on Shelf (vr_headset.glb) */
 function createMiniVrHeadset(parent, x, y, z) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
-
-  const whiteMat = M(0xf8fafc, { roughness: 0.3 });
-  const blackMat = M(0x18181c, { roughness: 0.5 });
-
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.15), whiteMat);
-  g.add(visor);
-  box(g, 0.23, 0.12, 0.04, blackMat, 0, 0, -0.08);
-  box(g, 0.02, 0.04, 0.22, blackMat, -0.12, 0, -0.05);
-  box(g, 0.02, 0.04, 0.22, blackMat, 0.12, 0, -0.05);
-  box(g, 0.24, 0.04, 0.02, blackMat, 0, 0, -0.16);
-
   parent.add(g);
+
+  loadGLB('/3d-assets/vr_headset.glb')
+    .then((hs) => {
+      hs.scale.setScalar(1.05);
+      hs.position.set(0, -0.02, 0.08);
+      g.add(hs);
+      registerPickable(hs, 'VR Headset');
+      freezeStaticModel(g);
+    })
+    .catch((err) => console.error('[AR/VR Lab] Failed to load vr_headset.glb:', err));
 }
 
 /** Low-Poly VR Motion Controller */
@@ -2444,37 +2227,27 @@ function drawPanelVectorIcon(ctx, cx, cy, type, scale = 1.0, strokeColor = '#fff
   ctx.restore();
 }
 
-/** Generic White VR Headset on Pegboard Hook */
+/** VR Headset on Pegboard Hook (vr_headset.glb) */
 function createGenericVrHeadsetProp(parent, x, y, z) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
 
-  const whiteMat = M(0xf8fafc, { roughness: 0.25 });
-  const darkMat = M(0x18181c, { roughness: 0.5 });
   const hookMat = M(0x222226, { metalness: 0.8, roughness: 0.3 });
-
   // Pegboard black metal hook
   cyl(g, 0.005, 0.005, 0.08, hookMat, 0, 0, -0.04, 8).rotation.x = Math.PI / 2;
 
-  // Front visor body (rounded, modern VR headset)
-  box(g, 0.26, 0.13, 0.11, whiteMat, 0, 0, 0.05);
-
-  // Black side hinge/mount blocks
-  box(g, 0.025, 0.035, 0.04, darkMat, -0.135, 0, 0.03);
-  box(g, 0.025, 0.035, 0.04, darkMat, +0.135, 0, 0.03);
-
-  // Two front optical camera tracking dots
-  cyl(g, 0.007, 0.007, 0.004, M(0x0a0a0e), -0.08, 0, 0.106, 12).rotation.x = Math.PI / 2;
-  cyl(g, 0.007, 0.007, 0.004, M(0x0a0a0e), +0.08, 0, 0.106, 12).rotation.x = Math.PI / 2;
-
-  // Dark curved headstrap
-  const strapGeom = new THREE.TorusGeometry(0.09, 0.012, 6, 18, Math.PI);
-  const strapMesh = new THREE.Mesh(strapGeom, darkMat);
-  strapMesh.rotation.x = Math.PI / 2;
-  strapMesh.position.set(0, 0.02, 0.01);
-  g.add(strapMesh);
-
   parent.add(g);
+
+  loadGLB('/3d-assets/vr_headset.glb')
+    .then((hs) => {
+      hs.scale.setScalar(1.35);
+      // Offset +Z so the rear face_interface (-0.19 * 1.35) sits cleanly in front of the pegboard
+      hs.position.set(0, -0.03, 0.22);
+      g.add(hs);
+      registerPickable(hs, 'VR Headset');
+      freezeStaticModel(g);
+    })
+    .catch((err) => console.error('[AR/VR Lab] Failed to load vr_headset.glb:', err));
 }
 
 /** Generic White VR Controller on Pegboard Hook */

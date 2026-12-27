@@ -10,6 +10,7 @@ import { BRAND_NAME, BRAND_SHORT, LAB_TITLE } from '../config.js';
 
 import { createFrontWallDecor } from './props/frontwall.js';
 import { createHallFloor } from './props/floor.js';
+import { applyWallTextureFromGLB } from '../utils/modelLoader.js';
 
 export function buildShell(scene) {
   const animParts = { fans: [], lights: [] };
@@ -77,6 +78,9 @@ export function buildShell(scene) {
 
   // ──────── INTERIOR WALLS ────────
   const wallMat = M(C.cream, { roughness: 0.85 });
+  applyWallTextureFromGLB(wallMat, '/3d-assets/wall_paint_preview.glb', 8, 2).catch((err) => {
+    console.error('[Building] Failed to apply wall paint texture:', err);
+  });
   // Back wall (z=-15)
   box(scene, 40, 6, 0.4, wallMat, 0, 3, -15);
   // Left wall (x=-20)
@@ -304,8 +308,7 @@ export function buildShell(scene) {
   });
 
   // ──────── FRONT WALL: transparent windows, racks, storage, mascot ────────
-  createRack(scene, 14, 14.3, Math.PI, 2.6);
-  createRack(scene, 17.5, 14.3, Math.PI, 2.6);
+  createRack(scene, 13.2, 14.3, Math.PI, 2.2);
   // Transparent windows situated directly inside the front wall openings at z = 15.0
   createWindow(scene, 9, 3.5, 15.0, 0, 2.4, 1.8);
   createWindow(scene, -9, 3.5, 15.0, 0, 2.4, 1.8);

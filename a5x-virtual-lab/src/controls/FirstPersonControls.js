@@ -10,9 +10,9 @@ import { HALL } from '../config.js';
 // Collision bodies: axis-aligned boxes { xMin, xMax, zMin, zMax }
 const COLLIDERS = [
   // Left table
-  { xMin: -9.7, xMax: -3.3, zMin: -5.2, zMax: 9.2 },
+  { xMin: -8.6, xMax: -4.4, zMin: -3.4, zMax: 7.4 },
   // Right table
-  { xMin: 3.3, xMax: 9.7, zMin: -5.2, zMax: 9.2 },
+  { xMin: 4.4, xMax: 8.6, zMin: -3.4, zMax: 7.4 },
   // Left pillar
   { xMin: -4.4, xMax: -3.6, zMin: -9.9, zMax: -9.1 },
   // Right pillar
@@ -36,9 +36,9 @@ const COLLIDERS = [
   // AR / VR Lab TV Credenza (8.4m wide)
   { xMin: 22.5, xMax: 31.1, zMin: 2.35, zMax: 3.05 },
   // AR / VR Lab Left Study Tables block
-  { xMin: 22.2, xMax: 25.6, zMin: 5.2, zMax: 9.5 },
+  { xMin: 22.2, xMax: 25.6, zMin: 4.7, zMax: 9.9 },
   // AR / VR Lab Right Study Tables block
-  { xMin: 28.0, xMax: 31.4, zMin: 5.2, zMax: 9.5 },
+  { xMin: 28.0, xMax: 31.4, zMin: 4.7, zMax: 9.9 },
   // AR / VR Lab VR Counter & Showcase
   { xMin: 20.15, xMax: 20.95, zMin: 6.2, zMax: 13.5 },
   // AR / VR Lab Lounge Bookcases & Wall
@@ -70,6 +70,42 @@ export function setDoorColliderOpen(isOpen) {
       COLLIDERS.push({ id: 'door_passage', xMin: 19.2, xMax: 20.2, zMin: 4.15, zMax: 5.45 });
     }
   }
+}
+
+export function hitTestColliders(x, z) {
+  const r = 0.35; // player radius
+  for (const c of COLLIDERS) {
+    if (x + r > c.xMin && x - r < c.xMax && z + r > c.zMin && z - r < c.zMax) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function resolvePlayerCollision(oldX, oldZ, newX, newZ) {
+  let x = newX;
+  let z = newZ;
+
+  // Dynamic boundary clamping (Main hall + AR / VR Lab annex)
+  if (x > 19.4) {
+    x = Math.min(33.4, x);
+    z = Math.max(2.7, Math.min(16.0, z));
+  } else {
+    x = Math.max(HALL.xMin + 0.6, x);
+    z = Math.max(HALL.zMin + 0.6, Math.min(HALL.zMax - 0.5, z));
+  }
+
+  if (hitTestColliders(x, z)) {
+    if (!hitTestColliders(x, oldZ)) {
+      z = oldZ;
+    } else if (!hitTestColliders(oldX, z)) {
+      x = oldX;
+    } else {
+      x = oldX;
+      z = oldZ;
+    }
+  }
+  return { x, z };
 }
 
 export class FirstPersonControls {
@@ -212,48 +248,17 @@ export class FirstPersonControls {
     const oldZ = pos.z;
 
     // Move
-    pos.x += (-sinY * fwd + cosY * strafe) * speed;
-    pos.z += (-cosY * fwd - sinY * strafe) * speed;
-
-    // Dynamic boundary clamping (Main hall + AR / VR Lab annex)
-    if (pos.x > 19.4) {
-      // Inside AR / VR Lab
-      pos.x = Math.min(33.4, pos.x);
-      pos.z = Math.max(2.7, Math.min(16.0, pos.z));
-    } else {
-      // Inside Main Lab
-      pos.x = Math.max(this.bounds.xMin, pos.x);
-      pos.z = Math.max(this.bounds.zMin, Math.min(this.bounds.zMax, pos.z));
-    }
-
-    // Collision response (slide along surfaces)
-    if (this.hitTest(pos.x, pos.z)) {
-      // Try keeping new X only
-      if (!this.hitTest(pos.x, oldZ)) {
-        pos.z = oldZ;
-      }
-      // Try keeping new Z only
-      else if (!this.hitTest(oldX, pos.z)) {
-        pos.x = oldX;
-      }
-      // Both fail — revert
-      else {
-        pos.x = oldX;
-        pos.z = oldZ;
-      }
-    }
+    const nextX = pos.x + (-sinY * fwd + cosY * strafe) * speed;
+    const nextZ = pos.z + (-cosY * fwd - sinY * strafe) * speed;
+    const resolved = resolvePlayerCollision(oldX, oldZ, nextX, nextZ);
+    pos.x = resolved.x;
+    pos.z = resolved.z;
 
     // Keep camera at eye height
     pos.y = 1.7;
   }
 
   hitTest(x, z) {
-    const r = 0.35; // player radius
-    for (const c of COLLIDERS) {
-      if (x + r > c.xMin && x - r < c.xMax && z + r > c.zMin && z - r < c.zMax) {
-        return true;
-      }
-    }
-    return false;
+    return hitTestColliders(x, z);
   }
 }
