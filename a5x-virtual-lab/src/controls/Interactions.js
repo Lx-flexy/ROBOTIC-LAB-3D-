@@ -200,7 +200,10 @@ export function createInteractionSystem({ camera, controls, vrControls, promptEl
 
     if (vrControls.isPresenting()) {
       preSitPos.copy(vrControls.vrRig.position);
-      vrControls.vrRig.position.set(worldPos.x, 0.05 - 0.35, worldPos.z);
+      // Match PC mode seated eye height (1.18m above floor) regardless of standing/seated real-world pose
+      const targetEyeY = 1.18;
+      const rigY = targetEyeY - camera.position.y;
+      vrControls.vrRig.position.set(worldPos.x, rigY, worldPos.z);
       vrControls.vrRig.rotation.y = yaw;
     } else {
       preSitPos.copy(camera.position);
