@@ -27,6 +27,7 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
   const raycaster = new THREE.Raycaster();
   const tempMatrix = new THREE.Matrix4();
   const headDir = new THREE.Vector3();
+  const headWorldPos = new THREE.Vector3();
   const rightDir = new THREE.Vector3();
   const upVec = new THREE.Vector3(0, 1, 0);
   const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05);
@@ -45,6 +46,7 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
   const controllers = [];
   let activeTeleportCtrl = null;
   let snapCooldown = 0;
+  let xButtonWasPressed = false;
   let currentSession = null;
   let onSelectAction = null;
   let onMoveInput = null;
@@ -94,6 +96,8 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
   ]);
   const rayMat = new THREE.LineBasicMaterial({ color: 0xff7a00, transparent: true, opacity: 0.75 });
 
+  scene.add(vrMenu.mesh); // World-anchored menu (not attached to controller)
+
   for (let i = 0; i < 2; i++) {
     const ctrl = renderer.xr.getController(i);
     const rayLine = new THREE.Line(rayGeom, rayMat);
@@ -104,11 +108,6 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
     const grip = renderer.xr.getControllerGrip(i);
     grip.add(controllerModelFactory.createControllerModel(grip));
     vrRig.add(grip);
-
-    if (i === 0) {
-      // Attach Wrist Menu to first controller (left hand on Quest)
-      ctrl.add(vrMenu.mesh);
-    }
 
     ctrl.addEventListener('selectstart', () => {
       // 0. Check in-VR 3D menu buttons first
@@ -211,6 +210,7 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
       optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'],
     });
     currentSession = session;
+    renderer.xr.setFramebufferScaleFactor?.(0.8);
     await renderer.xr.setSession(session);
   }
 
@@ -246,10 +246,20 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
       }
     }
 
-    // 2. Thumbstick locomotion (left) + snap turn (right)
+    // 2. Thumbstick locomotion (left) + X button menu toggle (left) + snap turn (right)
     for (const source of session.inputSources) {
       const gp = source.gamepad;
-      if (!gp || !gp.axes || gp.axes.length < 4) continue;
+      if (!gp) continue;
+
+      if (source.handedness === 'left' && gp.buttons && gp.buttons[4]) {
+        const xPressed = Boolean(gp.buttons[4].pressed);
+        if (xPressed && !xButtonWasPressed) {
+          vrMenu.toggleInFrontOf(camera);
+        }
+        xButtonWasPressed = xPressed;
+      }
+
+      if (!gp.axes || gp.axes.length < 4) continue;
 
       const ax = Math.abs(gp.axes[2]) > 0.16 ? gp.axes[2] : 0;
       const ay = Math.abs(gp.axes[3]) > 0.16 ? gp.axes[3] : 0;
@@ -267,9 +277,29 @@ export function setupVRControls({ renderer, scene, camera, getDoor, onSessionSta
         const safe = resolvePlayerCollision(vrRig.position.x, vrRig.position.z, nextX, nextZ);
         vrRig.position.x = safe.x;
         vrRig.position.z = safe.z;
-      } else if (source.handedness === 'right' && Math.abs(ax) > 0.65 && snapCooldown <= 0) {
-        vrRig.rotation.y += ax > 0 ? -Math.PI / 6 : Math.PI / 6;
-        snapCooldown = 0.28;
+      } else if (source.handedness === 'right') {
+        const rotateRigAroundHead = (deltaYaw) => {
+          camera.getWorldPosition(headWorldPos);
+          const ox = vrRig.position.x - headWorldPos.x;
+          const oz = vrRig.position.z - headWorldPos.z;
+          const cos = Math.cos(deltaYaw);
+          const sin = Math.sin(deltaYaw);
+          vrRig.position.x = headWorldPos.x + (ox * cos + oz * sin);
+          vrRig.position.z = headWorldPos.z + (-ox * sin + oz * cos);
+          vrRig.rotation.y += deltaYaw;
+        };
+
+        if (vrMenu.isSmoothTurn()) {
+          const rawX = gp.axes[2];
+          if (Math.abs(rawX) > 0.15) {
+            // Smooth turn ~90 deg/sec scaled by stick amount and frame delta
+            const deltaYaw = -rawX * (Math.PI / 2) * dt;
+            rotateRigAroundHead(deltaYaw);
+          }
+        } else if (Math.abs(ax) > 0.65 && snapCooldown <= 0) {
+          rotateRigAroundHead(ax > 0 ? -Math.PI / 6 : Math.PI / 6);
+          snapCooldown = 0.28;
+        }
       }
     }
   }

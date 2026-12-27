@@ -21,6 +21,7 @@ import { TOUR_STOPS } from './config/tour.js';
 import { startHostSession } from './firebase/sessionHost.js';
 import { createVRChairInstancer } from './vr/vrChairInstancer.js';
 import { createVRModelOptimizer } from './vr/vrModelOptimizer.js';
+import { createVROptimizer } from './vr/vrLightAndMaterialOptimizer.js';
 import { createLoader } from './ui/loader.js';
 import { createMenu, createZoneCard } from './ui/menu.js';
 import { createInfoPanel, findNearestHotspot } from './ui/infoPanel.js';
@@ -102,27 +103,7 @@ let remoteTargetPose = null;
 const remoteCodeBadge = $('#remote-code-badge');
 const vrChairInstancer = createVRChairInstancer(scene);
 const vrModelOptimizer = createVRModelOptimizer(scene);
-
-// Side-by-side chair comparison near entrance (Left: Original 45k, Right: VR 13k)
-import { loadPitchBlackChair, loadGLB } from './utils/modelLoader.js';
-loadPitchBlackChair().then((orig) => {
-  orig.position.set(-1.1, 0.05, 10.5);
-  scene.add(orig);
-});
-loadGLB('/3d-assets/office_chair_vr.glb').then((vrCh) => {
-  vrCh.traverse((o) => {
-    if (o.isMesh && o.material) {
-      const m = (Array.isArray(o.material) ? o.material[0] : o.material).clone();
-      m.color.setHex(0x16161a);
-      m.map = null;
-      m.roughness = 0.48;
-      m.metalness = 0.22;
-      o.material = m;
-    }
-  });
-  vrCh.position.set(1.1, 0.05, 10.5);
-  scene.add(vrCh);
-});
+const vrSceneOptimizer = createVROptimizer(scene, { keepLights: [hemiLight, sun] });
 
 async function startRemoteHosting() {
   if (hostSession) return;
@@ -203,16 +184,19 @@ const vrControls = setupVRControls({
   camera,
   getDoor: getInteractiveDoor,
   onSessionStart: (mode) => {
+    gsap.killTweensOf(camera.position);
     doors.forEach((d) => { d.pivot.rotation.y = d.s * -1.7; });
     $('#intro')?.classList.add('hidden');
     state = 'free';
     controls.enabled = false;
+    vrSceneOptimizer.setVRMode(true);
     if (USE_VR_CHAIRS) vrChairInstancer.setVRMode(true);
     if (USE_VR_MODELS) vrModelOptimizer.setVRMode(true);
     if (mode === 'remote') startRemoteHosting();
     else stopRemoteHosting();
   },
   onSessionEnd: () => {
+    vrSceneOptimizer.setVRMode(false);
     if (USE_VR_CHAIRS) vrChairInstancer.setVRMode(false);
     if (USE_VR_MODELS) vrModelOptimizer.setVRMode(false);
     stopRemoteHosting();
@@ -426,7 +410,9 @@ renderer.setAnimationLoop(() => {
       const { textures, geometries } = renderer.info.memory;
       const perfLine = `FPS:${fps} | Calls:${calls} | Tris:${Math.round(triangles / 1000)}k | Tex:${textures}`;
       console.log('[VR Perf]', { fps, calls, triangles, textures, geometries });
-      vrControls.vrMenu.setState({ perfText: perfLine });
+      if (vrControls.vrMenu.mesh.visible && vrControls.vrMenu.isDebugOn()) {
+        vrControls.vrMenu.setState({ perfText: perfLine });
+      }
       vrFrameCount = 0;
       vrPerfAccum = 0;
     }
@@ -491,9 +477,9 @@ renderer.setAnimationLoop(() => {
           vrControls.setRigPositionSmooth(remoteTargetPose.x, remoteTargetPose.z, 0.22);
         }
         vrControls.update(dt, elapsed);
-      } else {
-        controls.update(dt);
+        break; // Skip 2D HUD, minimap, zoneCard & camera raycasts in VR
       }
+      controls.update(dt);
 
       if (infoPanel.isOpen()) {
         // While hotspot popup is active, keep other popups suppressed

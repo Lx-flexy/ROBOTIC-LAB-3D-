@@ -52,10 +52,11 @@ export function createVRChairInstancer(scene) {
         if (!baseMat) {
           const orig = Array.isArray(obj.material) ? obj.material[0] : obj.material;
           baseMat = orig ? orig.clone() : new THREE.MeshStandardMaterial();
-          baseMat.color.setHex(0x16161a);
+          baseMat.color.setHex(0x26262e);
           baseMat.map = null;
           baseMat.roughness = 0.48;
-          baseMat.metalness = 0.22;
+          baseMat.metalness = 0.10;
+          baseMat.side = THREE.DoubleSide;
         }
       });
 

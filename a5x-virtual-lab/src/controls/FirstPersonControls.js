@@ -216,12 +216,14 @@ export class FirstPersonControls {
   }
 
   look(dx, dy, sensitivity) {
+    if (!this.enabled) return;
     this.yaw -= dx * sensitivity;
     this.pitch = Math.max(-1.3, Math.min(1.3, this.pitch - dy * sensitivity));
     this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
 
   setYaw(y) {
+    if (!this.enabled) return;
     this.yaw = y;
     this.cam.rotation.set(this.pitch, y, 0, 'YXZ');
   }

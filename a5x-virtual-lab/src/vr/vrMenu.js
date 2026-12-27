@@ -17,19 +17,19 @@ export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRece
   tex.anisotropy = 4;
 
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.42, 0.42),
+    new THREE.PlaneGeometry(0.8, 0.8),
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
   );
   mesh.name = 'vrMenuPanel';
-  // Mounted above left wrist tilted comfortably toward the user
-  mesh.position.set(0.06, 0.16, -0.04);
-  mesh.rotation.set(-0.55, 0.25, 0);
+  mesh.visible = false; // Hidden by default
 
   const buttons = [];
   let state = {
     infoOn: true,
     audioOn: true,
     seated: false,
+    smoothTurn: true,
+    showPerf: false,
     mode: 'standalone', // 'standalone' | 'remote'
     pairingCode: '',
     controllerConnected: false,
@@ -111,44 +111,55 @@ export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRece
         isActive ? '#ff7a00' : '#1e3a6e',
         () => {
           state.activeStopId = stop.id;
+          mesh.visible = false; // Auto-close after selecting a tour stop
           redraw();
           onSelectStop?.(stop);
         }
       );
     });
 
-    // Bottom Controls Row 1: Info, Audio, Height
+    // Bottom Controls Row 1: Info, Audio, Height, Turn
     const row1Y = 440;
-    addBtn(28, row1Y, 184, 54, `Info: ${state.infoOn ? 'ON' : 'OFF'}`, state.infoOn ? '#0284c7' : '#334155', () => {
+    addBtn(28, row1Y, 136, 54, `Info: ${state.infoOn ? 'ON' : 'OFF'}`, state.infoOn ? '#0284c7' : '#334155', () => {
       state.infoOn = !state.infoOn;
       redraw();
       onToggleInfo?.(state.infoOn);
     });
-    addBtn(228, row1Y, 184, 54, `Audio: ${state.audioOn ? 'ON' : 'OFF'}`, state.audioOn ? '#0284c7' : '#334155', () => {
+    addBtn(176, row1Y, 136, 54, `Audio: ${state.audioOn ? 'ON' : 'OFF'}`, state.audioOn ? '#0284c7' : '#334155', () => {
       state.audioOn = !state.audioOn;
       redraw();
       onToggleAudio?.(state.audioOn);
     });
-    addBtn(428, row1Y, 184, 54, state.seated ? 'Height: Seated' : 'Height: Stand', '#475569', () => {
+    addBtn(324, row1Y, 136, 54, state.seated ? 'Height: Seat' : 'Height: Stand', '#475569', () => {
       state.seated = !state.seated;
       redraw();
       onRecenterHeight?.(state.seated);
     });
+    addBtn(472, row1Y, 140, 54, `Turn: ${state.smoothTurn ? 'Smooth' : 'Snap'}`, '#475569', () => {
+      state.smoothTurn = !state.smoothTurn;
+      redraw();
+    });
 
-    // Bottom Controls Row 2: Switch Remote / Standalone + Exit VR
+    // Bottom Controls Row 2: Switch Remote / Standalone + Debug Toggle + Exit VR
     const row2Y = 510;
     const modeLabel = state.mode === 'remote' ? 'Leave Remote' : 'Switch to Remote';
-    addBtn(28, row2Y, 384, 58, modeLabel, state.mode === 'remote' ? '#b45309' : '#0f766e', () => {
+    addBtn(28, row2Y, 240, 56, modeLabel, state.mode === 'remote' ? '#b45309' : '#0f766e', () => {
       onSwitchMode?.();
     });
-    addBtn(428, row2Y, 184, 58, 'Exit VR', '#dc2626', () => {
+    addBtn(282, row2Y, 160, 56, `Debug: ${state.showPerf ? 'ON' : 'OFF'}`, state.showPerf ? '#0284c7' : '#334155', () => {
+      state.showPerf = !state.showPerf;
+      redraw();
+    });
+    addBtn(456, row2Y, 156, 56, 'Exit VR', '#dc2626', () => {
       onExitVR?.();
     });
 
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = 'bold 17px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(state.perfText, W / 2, 598);
+    if (state.showPerf) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 16px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(state.perfText, W / 2, 598);
+    }
 
     tex.needsUpdate = true;
   }
@@ -170,6 +181,26 @@ export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRece
     return true; // consumed ray on menu background
   }
 
+  const headPos = new THREE.Vector3();
+  const headDir = new THREE.Vector3();
+
+  function openInFrontOf(camera) {
+    camera.getWorldPosition(headPos);
+    camera.getWorldDirection(headDir);
+    headDir.y = 0;
+    if (headDir.lengthSq() < 0.0001) headDir.set(0, 0, -1);
+    headDir.normalize();
+
+    // Place 1.5m in front of user, slightly below eye level, upright facing user
+    mesh.position.set(
+      headPos.x + headDir.x * 1.5,
+      headPos.y - 0.16,
+      headPos.z + headDir.z * 1.5
+    );
+    mesh.rotation.set(0, Math.atan2(-headDir.x, -headDir.z), 0);
+    mesh.visible = true;
+  }
+
   return {
     mesh,
     handleRaycast,
@@ -177,8 +208,11 @@ export function createVRMenu({ onSelectStop, onToggleInfo, onToggleAudio, onRece
       Object.assign(state, partial);
       redraw();
     },
-    toggleVisible() {
-      mesh.visible = !mesh.visible;
+    toggleInFrontOf(camera) {
+      if (mesh.visible) mesh.visible = false;
+      else openInFrontOf(camera);
     },
+    isDebugOn: () => state.showPerf,
+    isSmoothTurn: () => state.smoothTurn,
   };
 }
